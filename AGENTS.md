@@ -27,3 +27,17 @@ Instructions and engineering guidelines for coding agents working in this reposi
 ## Automated Workflow
 
 - **Auto push build**: run ```gradle installDebug``` to push build to phone after compilation.
+
+## Git branches and rolling releases
+
+- Work on a focused feature branch for each substantial feature, risky refactor, or multi-file fix. Do not develop directly on `gorilla`.
+- Push meaningful checkpoints to the feature branch. Each successful branch push runs tests, builds a release APK, and updates that branch's own rolling GitHub Release. Its Release is marked **Pre-release**, and the `app-release.apk` asset is replaced in place.
+- Branch release tags use `rolling-<branch-slug>-<hash>`. Each branch therefore has a separate download slot. Do not create a new permanent tag or Release for every commit.
+- The repository's default branch is `gorilla`. Successful pushes to it update the stable, non-prerelease rolling Release at tag `latest`.
+- Pull requests run unit tests and a debug APK build for validation only. PR runs do not publish Release assets or Actions Artifacts.
+- Open a PR into `gorilla` when the branch is complete and verified. Merge only after checks pass; the resulting push to `gorilla` updates the stable `latest` Release.
+- Give the user the GitHub Release download URL, not an Actions Artifact URL. Actions runs are for build logs and verification, not normal APK distribution.
+- Keep the committed `debug.keystore` unchanged. The current release signing configuration falls back to this key when no private upload key is configured; regenerating it would break update compatibility with already-installed builds.
+- Preserve existing historical Releases unless explicitly asked to remove them.
+- See [docs/RELEASE_WORKFLOW.md](docs/RELEASE_WORKFLOW.md) for the release slot behavior and download URLs.
+
