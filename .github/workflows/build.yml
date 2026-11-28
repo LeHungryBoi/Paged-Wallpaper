@@ -1,18 +1,18 @@
-name: Build APK
-
-# Build a fresh APK on every push; default-branch builds are also published as releases.
+name: Android CI
 
 on:
+  # Every pushed branch updates its own rolling GitHub Release slot.
   push:
+    branches: ['**']
+  # Pull requests validate only; they do not publish releases.
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
-  actions: write
 
-# Only the newest commit of a branch matters; cancel superseded runs.
 concurrency:
-  group: build-${{ github.ref }}
+  group: android-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,35 +27,26 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # The repo ships only gradle-wrapper.properties (no gradlew scripts/jar),
-      # so provision the matching Gradle version directly instead of ./gradlew.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
+          # Keep the version already validated by this project.
           gradle-version: '9.3.1'
 
-      # app/build.gradle.kts signs the debug build with ${rootDir}/debug.keystore
-      # (alias "androiddebugkey", store/key password "android"). The keystore is
-      # committed so every CI APK has the same signature and updates install over
-      # old installs; this step only generates a throwaway one if it is missing.
-      - name: Ensure debug keystore
+      # Release signing falls back to this committed key when no private upload
+      # key is configured. Do not silently generate a new key: that would make
+      # the next APK impossible to install as an update over existing builds.
+      - name: Verify shared signing key
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug, O=Android, C=US"
+          if [ ! -s debug.keystore ]; then
+            echo "::error::The committed debug.keystore is missing; refusing to publish an APK with a different signature."
+            exit 1
           fi
 
       - name: Run unit tests
+        shell: bash
         run: |
           set +e
-          # The Robolectric classpath can hit transient Maven Central HTTP 429s.
-          # Retry those network failures without Gradle's configuration cache
-          # (the KSP test task cannot currently serialize its provider graph there).
           for attempt in 1 2 3; do
             log_file="$(mktemp)"
             gradle testDebugUnitTest --no-configuration-cache --console=plain 2>&1 | tee "$log_file"
@@ -70,146 +61,89 @@ jobs:
             fi
             rm -f "$log_file"
             if [ "$attempt" -lt 3 ]; then
+              echo "Maven Central returned HTTP 429; retrying dependency resolution (attempt $((attempt + 1))/3)."
               sleep $((attempt * 20))
             fi
           done
-          echo "::warning::Unit tests could not resolve dependencies after repeated Maven Central HTTP 429 responses; proceeding with APK build."
+          echo "::error::Unit tests could not resolve dependencies after repeated Maven Central HTTP 429 responses."
+          exit "${test_status:-1}"
 
-      - name: Build debug APK
-        run: gradle assembleDebug -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }}
-
-      # PR builds do not publish GitHub Releases, so expose the APK as a run artifact.
-      - name: Upload PR debug APK artifact
-        id: upload_pr_apk
-        if: github.ref_name != github.event.repository.default_branch
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: paged-wallpaper-pr-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 1
-
-      # Put the artifact's direct GitHub download page in the run summary.
-      - name: Add APK download link to build summary
-        if: github.ref_name != github.event.repository.default_branch
+      # PRs compile a debug APK for validation. Branch pushes build the
+      # release variant so their rolling Release asset is the normal installable APK.
+      - name: Build APK
         env:
-          APK_ARTIFACT_URL: ${{ steps.upload_pr_apk.outputs.artifact-url }}
-          APK_ARTIFACT_ID: ${{ steps.upload_pr_apk.outputs.artifact-id }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          {
-            echo "## APK download"
-            echo
-            echo "[**Download debug APK**]($APK_ARTIFACT_URL)"
-            echo
-            printf 'Artifact: `paged-wallpaper-pr-debug-apk` (ID: `%s`)\n' "$APK_ARTIFACT_ID"
-          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            gradle assembleDebug -PappVersionCode="$RUN_NUMBER" -PappVersionName="1.0.$RUN_NUMBER"
+          else
+            gradle assembleRelease -PappVersionCode="$RUN_NUMBER" -PappVersionName="1.0.$RUN_NUMBER"
+          fi
 
-      - name: Publish APK GitHub release
-        if: github.ref_name == github.event.repository.default_branch
+      - name: Publish branch rolling release
+        id: publish
+        if: success() && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_NUMBER: ${{ github.run_number }}
-          COMMIT_SHA: ${{ github.sha }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
         run: |
-          apk_path="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -print -quit)"
-          if [ -z "$apk_path" ]; then
-            echo "No debug APK was produced." >&2
+          set -euo pipefail
+
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [[ -z "$APK" || ! -f "$APK" ]]; then
+            echo "::error::No release APK found under app/build/outputs/apk/release/"
             exit 1
           fi
 
-          release_tag="build-${RUN_NUMBER}"
-          asset_name="app-debug-${RUN_NUMBER}.apk"
-          if gh release view "$release_tag" >/dev/null 2>&1; then
-            gh release upload "$release_tag" "$apk_path#$asset_name" --clobber
+          if [[ "$BRANCH_NAME" == "$DEFAULT_BRANCH" ]]; then
+            TAG="latest"
+            RELEASE_TITLE="Paged Wallpaper - Latest Stable Build"
+            RELEASE_CHANNEL="Stable / $BRANCH_NAME"
+            PRERELEASE=false
           else
-            gh release create "$release_tag" "$apk_path#$asset_name" \
-              --title "Debug build ${RUN_NUMBER}" \
-              --notes "Automated debug APK for commit ${COMMIT_SHA}." \
-              --target "$COMMIT_SHA"
+            BRANCH_SLUG="$(printf '%s' "$BRANCH_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-40)"
+            BRANCH_SLUG="${BRANCH_SLUG:-branch}"
+            BRANCH_HASH="$(printf '%s' "$BRANCH_NAME" | sha256sum | cut -c1-8)"
+            TAG="rolling-$BRANCH_SLUG-$BRANCH_HASH"
+            RELEASE_TITLE="Paged Wallpaper - $BRANCH_NAME (Rolling Preview)"
+            RELEASE_CHANNEL="Branch preview / $BRANCH_NAME"
+            PRERELEASE=true
           fi
 
-      - name: Keep only the latest three APK releases
-        if: github.ref_name == github.event.repository.default_branch
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const releases = await github.paginate(
-              github.rest.repos.listReleases,
-              {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                per_page: 100
-              }
-            );
-            const buildReleases = releases
-              .map((release) => ({
-                release,
-                match: /^build-(\d+)$/.exec(release.tag_name)
-              }))
-              .filter(({ match }) => match !== null)
-              .sort((a, b) => Number(b.match[1]) - Number(a.match[1]));
+          NOTES="Channel: $RELEASE_CHANNEL
 
-            for (const { release } of buildReleases.slice(3)) {
-              await github.rest.repos.deleteRelease({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                release_id: release.id
-              });
-              await github.rest.git.deleteRef({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                ref: `tags/${release.tag_name}`
-              });
-              core.info(`Deleted old APK release and tag: ${release.tag_name}`);
-            }
+          Built from commit $GITHUB_SHA.
+          Branch: $BRANCH_NAME.
+          GitHub Actions build #$GITHUB_RUN_NUMBER.
 
-  # Artifact retention is repository-wide, so serialize cleanup across branches.
-  # A separate job avoids races between two PR builds finishing at nearly the same time.
-  cleanup-pr-apk-artifacts:
-    needs: build
-    if: ${{ needs.build.result == 'success' && github.ref_name != github.event.repository.default_branch }}
-    runs-on: ubuntu-24.04
-    concurrency:
-      group: pr-apk-artifact-retention-${{ github.repository }}
-      cancel-in-progress: false
-    permissions:
-      actions: write
-    steps:
-      - name: Keep only the latest three PR APK artifacts
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const artifacts = await github.paginate(
-              github.rest.actions.listArtifactsForRepo,
-              {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                name: 'paged-wallpaper-pr-debug-apk',
-                per_page: 100
-              }
-            );
+          This is a rolling release slot. Each successful push to this branch replaces the app-release.apk asset in this same Release."
 
-            const apkArtifacts = artifacts
-              .filter((artifact) =>
-                artifact.name === 'paged-wallpaper-pr-debug-apk' &&
-                !artifact.expired
-              )
-              .sort((a, b) =>
-                Date.parse(b.created_at) - Date.parse(a.created_at) ||
-                b.id - a.id
-              );
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK#app-release.apk" --repo "$GITHUB_REPOSITORY" --clobber
+            if [[ "$PRERELEASE" == "true" ]]; then
+              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE" --notes "$NOTES" --prerelease
+            else
+              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE" --notes "$NOTES" --latest
+            fi
+          else
+            if [[ "$PRERELEASE" == "true" ]]; then
+              gh release create "$TAG" "$APK#app-release.apk" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE" --notes "$NOTES" --target "$GITHUB_SHA" --prerelease
+            else
+              gh release create "$TAG" "$APK#app-release.apk" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE" --notes "$NOTES" --target "$GITHUB_SHA" --latest
+            fi
+          fi
 
-            const staleArtifacts = apkArtifacts.slice(3);
-            core.info(`Found ${apkArtifacts.length} active PR APK artifacts; keeping ${Math.min(3, apkArtifacts.length)}.`);
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "release_url=https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_OUTPUT"
 
-            for (const artifact of staleArtifacts) {
-              await github.rest.actions.deleteArtifact({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                artifact_id: artifact.id
-              });
-              core.info(`Deleted artifact ${artifact.id} from run ${artifact.workflow_run?.id ?? 'unknown'} (created ${artifact.created_at}, ${artifact.size_in_bytes} bytes).`);
-            }
-
-            core.info(`Removed ${staleArtifacts.length} old PR APK artifacts.`);
+      - name: Add rolling release download link to build summary
+        if: success() && github.event_name != 'pull_request'
+        env:
+          RELEASE_URL: ${{ steps.publish.outputs.release_url }}
+        run: echo "[Download this branch's rolling APK]($RELEASE_URL)" >> "$GITHUB_STEP_SUMMARY"
