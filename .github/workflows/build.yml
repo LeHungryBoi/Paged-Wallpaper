@@ -90,7 +90,7 @@ jobs:
 
           VERSION_NAME="${APP_VERSION_BASE}.${RUN_NUMBER}"
           echo "App version: $VERSION_NAME (versionCode $RUN_NUMBER)"
-          echo "App version: **$VERSION_NAME** (versionCode `$RUN_NUMBER`)" >> "$GITHUB_STEP_SUMMARY"
+          printf 'App version: **%s** (versionCode %s)\n' "$VERSION_NAME" "$RUN_NUMBER" >> "$GITHUB_STEP_SUMMARY"
 
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
             gradle assembleDebug -PappVersionCode="$RUN_NUMBER" -PappVersionName="$VERSION_NAME"
@@ -154,10 +154,10 @@ jobs:
 
           TAG_REF_API="repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}"
           if gh api "$TAG_REF_API" >/dev/null 2>&1; then
-            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \\
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
               -f sha="$GITHUB_SHA" -F force=true >/dev/null
           else
-            gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \\
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
               -f ref="refs/tags/${TAG}" -f sha="$GITHUB_SHA" >/dev/null
           fi
 
