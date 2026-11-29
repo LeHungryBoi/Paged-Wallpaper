@@ -48,7 +48,7 @@ CI assigns an automatic version to every debug and release APK:
 - The Gradle app configuration reads these values from `-PappVersionCode` and `-PappVersionName`. Local builds fall back to `versionCode 1` and `versionName 1.1.0`.
 - The Settings screen displays `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`; never hardcode the displayed version.
 
-For this branch, the next run starts the visible series at **1.1.0**: `APP_VERSION_BASE=1.1` and `APP_VERSION_RUN_START=272` (the previous highest workflow run was #271). The next run number produces `1.1.0`; the following run produces `1.1.1`, and so on.
+For this series, `APP_VERSION_BASE=1.1` and `APP_VERSION_RUN_START=272`, so run #272 produces **1.1.0**, run #277 produces **1.1.5**, and run #286 produces **1.1.14**. The workflow run counter is shared by push, pull-request validation, and manual runs, so visible patch values can skip numbers. This is expected; never reset the counter or reuse a `versionCode`.
 
 When starting a new visible series such as `1.2.0`, change `APP_VERSION_BASE` to `1.2` and set `APP_VERSION_RUN_START` to the next unused workflow run number. Do not reset `versionCode` or the GitHub Actions run counter. Rolling Release tags still identify branch download slots; they are separate from both Android version fields.
 
