@@ -16,6 +16,11 @@ concurrency:
   group: android-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Shared by the build and publish steps. Step-local env values do not carry over.
+env:
+  APP_VERSION_BASE: '1.1'
+  APP_VERSION_RUN_START: '272'
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -75,8 +80,6 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           RUN_NUMBER: ${{ github.run_number }}
-          APP_VERSION_BASE: '1.1'
-          APP_VERSION_RUN_START: '272'
         shell: bash
         run: |
           set -euo pipefail
