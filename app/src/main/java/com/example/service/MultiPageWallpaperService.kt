@@ -557,6 +557,7 @@ class MultiPageWallpaperService : WallpaperService() {
                     scheduleOffsetAnimationFrame()
                 }
             }
+            syncSignalOverlayWindow()
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -594,6 +595,7 @@ class MultiPageWallpaperService : WallpaperService() {
             releaseMotionBlurBuffer()
             gpuRenderer?.onSurfaceDestroyed()
             super.onSurfaceDestroyed(holder)
+            syncSignalOverlayWindow()
         }
 
         @RequiresApi(Build.VERSION_CODES.O_MR1)
