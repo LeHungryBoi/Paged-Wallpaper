@@ -188,7 +188,7 @@ class WallpaperSignalOverlayWindow(
                 val rawLine = lines.getOrNull(originalIndex).orEmpty()
                 linePaint.color = when {
                     originalIndex < 2 -> Color.rgb(167, 243, 208)
-                    originalIndex == 2 && rawLine.startsWith("CMD:") -> Color.rgb(253, 230, 138)
+                    rawLine.startsWith("CMD:") -> Color.rgb(253, 230, 138)
                     else -> Color.rgb(226, 232, 240)
                 }
                 canvas.drawText(lineText, padPx, y, linePaint)
