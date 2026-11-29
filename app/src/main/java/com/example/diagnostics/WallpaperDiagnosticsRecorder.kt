@@ -491,7 +491,14 @@ object WallpaperDiagnosticsRecorder {
         pageB: Int,
         progress: Float,
         edgeOverScrollFraction: Float,
-        motionBlurRadius: Int
+        motionBlurRadius: Int,
+        entryActive: Boolean = false,
+        entryInterrupted: Boolean = false,
+        entryProgress: Float = 1f,
+        entryScale: Float = 1f,
+        entryBlackFadeAlpha: Float = 0f,
+        entryBlurMix: Float = 0f,
+        surfaceReady: Boolean? = null
     ) {
         if (activeSession == null) return
         synchronized(lock) {
@@ -505,9 +512,48 @@ object WallpaperDiagnosticsRecorder {
                 .put("progress", progress.toDouble())
                 .put("edgeOverScrollFraction", edgeOverScrollFraction.toDouble())
                 .put("motionBlurRadius", motionBlurRadius)
+                .put("entryActive", entryActive)
+                .put("entryInterrupted", entryInterrupted)
+                .put("entryProgress", entryProgress.toDouble())
+                .put("entryScale", entryScale.toDouble())
+                .put("entryBlackFadeAlpha", entryBlackFadeAlpha.toDouble())
+                .put("entryBlurMix", entryBlurMix.toDouble())
+                .put("surfaceReady", surfaceReady ?: JSONObject.NULL)
             trimTraceFramesLocked()
             appendHotTraceEventLocked(
                 1, requestTimeNanos, l1 = frameId, i1 = if (fromOffsetUpdate) 1 else 0
+            )
+        }
+    }
+
+    fun recordEntryTransitionEvent(
+        event: String,
+        source: String,
+        detail: String,
+        entryActive: Boolean,
+        entryInterrupted: Boolean,
+        entryProgress: Float,
+        blackFadeAlpha: Float,
+        scale: Float,
+        blurMix: Float,
+        surfaceReady: Boolean
+    ) {
+        if (activeSession == null) return
+        synchronized(lock) {
+            appendTraceEventLocked(
+                JSONObject()
+                    .put("type", "entry_transition")
+                    .put("timeNs", System.nanoTime())
+                    .put("event", event)
+                    .put("source", source)
+                    .put("detail", detail)
+                    .put("entryActive", entryActive)
+                    .put("entryInterrupted", entryInterrupted)
+                    .put("entryProgress", entryProgress.toDouble())
+                    .put("blackFadeAlpha", blackFadeAlpha.toDouble())
+                    .put("scale", scale.toDouble())
+                    .put("blurMix", blurMix.toDouble())
+                    .put("surfaceReady", surfaceReady)
             )
         }
     }

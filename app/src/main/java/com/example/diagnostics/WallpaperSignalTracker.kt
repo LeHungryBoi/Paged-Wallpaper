@@ -159,7 +159,36 @@ class WallpaperSignalTracker(
         return false
     }
 
-    fun buildOverlayLines(entryProgress: Float, entryActive: Boolean): List<String> {
+    fun recordEntryEvent(
+        event: String,
+        detail: String,
+        timestampMillis: Long = System.currentTimeMillis()
+    ) {
+        pushEvent("ENTRY_$event", detail, timestampMillis)
+    }
+
+    fun recordSurfaceEvent(
+        event: String,
+        detail: String,
+        timestampMillis: Long = System.currentTimeMillis()
+    ) {
+        pushEvent("SURFACE_$event", detail, timestampMillis)
+    }
+
+    fun buildOverlayLines(
+        entryProgress: Float,
+        entryActive: Boolean,
+        entryBlackFadeAlpha: Float = 0f,
+        entryScale: Float = 1f,
+        entryBlurMix: Float = 0f,
+        entryInterrupted: Boolean = false,
+        surfaceReady: Boolean? = null,
+        surfaceWidth: Int = 0,
+        surfaceHeight: Int = 0,
+        pendingSurface: Boolean = false,
+        pendingUnlock: Boolean = false,
+        entryTriggered: Boolean = false
+    ): List<String> {
         val lines = mutableListOf<String>()
         val visText = isVisible?.toString() ?: "?"
         val kgText = isKeyguardLocked?.toString() ?: "?"
@@ -169,23 +198,42 @@ class WallpaperSignalTracker(
             currentZoom != null -> String.format(Locale.US, "%.2f", currentZoom)
             else -> "--"
         }
-        val entryText = if (entryActive) {
-            String.format(Locale.US, "%.2f", entryProgress)
-        } else {
-            "IDLE"
+        val surfaceText = when {
+            surfaceReady == null -> "?"
+            surfaceReady -> "READY"
+            else -> "WAIT"
         }
-        lines += "VIS:$visText  KG:$kgText  SCR:$scrText"
-        lines += "ZOOM:$zoomText  ENTRY:$entryText"
+        val dimensions = if (surfaceWidth > 0 && surfaceHeight > 0) {
+            "${surfaceWidth}x${surfaceHeight}"
+        } else {
+            "--"
+        }
+        val entryStatus = when {
+            entryActive && entryInterrupted -> "INT"
+            entryActive -> "RUN"
+            else -> "IDLE"
+        }
+        lines += "VIS:$visText KG:$kgText SCR:$scrText SURF:$surfaceText"
+        lines += "ZOOM:$zoomText SIZE:$dimensions"
+        lines += String.format(
+            Locale.US,
+            "ENTRY:$entryStatus p=%.2f A=%.2f Z=%.2f B=%.2f",
+            entryProgress,
+            entryBlackFadeAlpha,
+            entryScale,
+            entryBlurMix
+        )
         lastCommand?.let { cmd ->
             lines += "CMD:$cmd"
         }
+        lines += "GUARD: pendingSurface=$pendingSurface pendingUnlock=$pendingUnlock triggered=$entryTriggered"
         if (events.isEmpty()) {
             lines += "Waiting for signals..."
         } else {
-            val timeFormat = SimpleDateFormat("HH:mm:ss.S", Locale.US)
+            val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
             events.forEach { event ->
                 val time = timeFormat.format(Date(event.timestampMillis))
-                lines += "$time ${event.tag} ${event.detail}".take(56)
+                lines += "$time ${event.tag} ${event.detail}".take(72)
             }
         }
         return lines
@@ -199,7 +247,7 @@ class WallpaperSignalTracker(
     }
 
     companion object {
-        private const val DEFAULT_MAX_HISTORY = 8
+        private const val DEFAULT_MAX_HISTORY = 12
         private const val ZOOM_ACTIVE_EPSILON = 0.01f
         private const val ZOOM_DISPLAY_EPSILON = 0.05f
         private const val ZOOM_SIGNIFICANT_DELTA = 0.25f
