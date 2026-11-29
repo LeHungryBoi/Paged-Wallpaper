@@ -39,6 +39,10 @@ https://github.com/LeHungryBoi/Paged-Wallpaper/releases/download/rolling-BRANCH-
 
 The run summary also links to the branch's Release page. Use that link rather than guessing the normalized branch tag.
 
+## App versioning
+
+The APK's Android `versionCode` and `versionName` come from `app/build.gradle.kts`. The CI workflow deliberately does not override them with `github.run_number`; rolling Release tags identify branch download slots and are separate from the app's user-facing version. Change the Gradle app version deliberately when making an actual app release/version change.
+
 ## Signing
 
 The project commits `debug.keystore` intentionally and uses it as the fallback key for both debug and release builds when no private upload key is configured. Keep this file unchanged. Do not generate a replacement signing key, because installed APKs would no longer accept the next build as an update.
