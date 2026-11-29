@@ -127,7 +127,7 @@ jobs:
 
           if [[ "$BRANCH_NAME" == "$DEFAULT_BRANCH" ]]; then
             TAG="latest"
-            RELEASE_TITLE="Paged Wallpaper - Latest Stable Build"
+            RELEASE_TITLE="Paged Wallpaper - Stable Build #${GITHUB_RUN_NUMBER}"
             RELEASE_CHANNEL="Stable / ${DEFAULT_BRANCH}"
             PRERELEASE=false
           else
@@ -138,7 +138,7 @@ jobs:
             BRANCH_SLUG="${BRANCH_SLUG:0:40}"
             BRANCH_HASH="$(printf '%s' "$BRANCH_NAME" | sha256sum | cut -c1-12)"
             TAG="preview-${BRANCH_SLUG}-${BRANCH_HASH}"
-            RELEASE_TITLE="Paged Wallpaper - Preview - ${BRANCH_NAME}"
+            RELEASE_TITLE="Paged Wallpaper - Preview - ${BRANCH_NAME} - Build #${GITHUB_RUN_NUMBER}"
             RELEASE_CHANNEL="Preview / ${BRANCH_NAME}"
             PRERELEASE=true
           fi
