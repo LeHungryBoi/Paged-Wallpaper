@@ -131,6 +131,14 @@ class WallpaperSignalTracker(
         pushEvent(tag, detail, timestampMillis)
     }
 
+    fun recordDiagnosticEvent(
+        tag: String,
+        detail: String,
+        timestampMillis: Long = System.currentTimeMillis()
+    ) {
+        pushEvent(tag, detail, timestampMillis)
+    }
+
     fun recordOffsetSignal(
         xOffset: Float,
         xOffsetStep: Float,
@@ -159,7 +167,18 @@ class WallpaperSignalTracker(
         return false
     }
 
-    fun buildOverlayLines(entryProgress: Float, entryActive: Boolean): List<String> {
+    fun buildOverlayLines(
+        entryProgress: Float,
+        entryActive: Boolean,
+        entryScale: Float = 1f,
+        entryBlackFadeAlpha: Float = 0f,
+        entryBlurMix: Float = 0f,
+        surfaceReady: Boolean? = null,
+        surfaceWidth: Int? = null,
+        surfaceHeight: Int? = null,
+        renderInFlight: Boolean? = null,
+        animationWaitingForRender: Boolean? = null
+    ): List<String> {
         val lines = mutableListOf<String>()
         val visText = isVisible?.toString() ?: "?"
         val kgText = isKeyguardLocked?.toString() ?: "?"
@@ -176,13 +195,31 @@ class WallpaperSignalTracker(
         }
         lines += "VIS:$visText  KG:$kgText  SCR:$scrText"
         lines += "ZOOM:$zoomText  ENTRY:$entryText"
+        val surfaceText = when (surfaceReady) {
+            true -> "SURF:READY ${surfaceWidth ?: 0}x${surfaceHeight ?: 0}"
+            false -> "SURF:WAIT ${surfaceWidth ?: 0}x${surfaceHeight ?: 0}"
+            null -> "SURF:?"
+        }
+        lines += surfaceText
+        lines += String.format(
+            Locale.US,
+            "ENTRY:%s p=%.2f blk=%.2f scl=%.2f blur=%.2f",
+            if (entryActive) "RUN" else "IDLE",
+            entryProgress.coerceIn(0f, 1f),
+            entryBlackFadeAlpha.coerceIn(0f, 1f),
+            entryScale.coerceAtLeast(0f),
+            entryBlurMix.coerceIn(0f, 1f)
+        )
+        if (renderInFlight != null) {
+            lines += "FRAME:${if (renderInFlight) "BUSY" else "IDLE"} WAIT:${animationWaitingForRender ?: false}"
+        }
         lastCommand?.let { cmd ->
             lines += "CMD:$cmd"
         }
         if (events.isEmpty()) {
             lines += "Waiting for signals..."
         } else {
-            val timeFormat = SimpleDateFormat("HH:mm:ss.S", Locale.US)
+            val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
             events.forEach { event ->
                 val time = timeFormat.format(Date(event.timestampMillis))
                 lines += "$time ${event.tag} ${event.detail}".take(56)
@@ -199,7 +236,7 @@ class WallpaperSignalTracker(
     }
 
     companion object {
-        private const val DEFAULT_MAX_HISTORY = 8
+        private const val DEFAULT_MAX_HISTORY = 10
         private const val ZOOM_ACTIVE_EPSILON = 0.01f
         private const val ZOOM_DISPLAY_EPSILON = 0.05f
         private const val ZOOM_SIGNIFICANT_DELTA = 0.25f
