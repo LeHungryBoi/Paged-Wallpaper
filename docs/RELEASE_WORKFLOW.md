@@ -44,13 +44,13 @@ The run summary prints the exact branch tag and links to its Release page. Use t
 CI assigns an automatic version to every debug and release APK:
 
 - Android `versionCode` is the GitHub Actions `github.run_number`. It increases across pushes, PR validation runs, and manual workflow runs. It is the internal Android update-order number and is never reset when the visible version changes.
-- Android `versionName` is `APP_VERSION_BASE.<patch>`, where `patch = github.run_number - APP_VERSION_RUN_START`. The first workflow run at the configured start number gets `.0`; subsequent runs increment automatically.
+- Android `versionName` is `APP_VERSION_BASE.<github.run_number>`. The third component is the same workflow-wide run number used for `versionCode`, so it progresses globally across branches and run types. Gaps are expected when other branches or PRs build.
 - The Gradle app configuration reads these values from `-PappVersionCode` and `-PappVersionName`. Local builds fall back to `versionCode 1` and `versionName 1.1.0`.
 - The Settings screen displays `BuildConfig.VERSION_NAME` and `BuildConfig.VERSION_CODE`; never hardcode the displayed version.
 
-For this series, `APP_VERSION_BASE=1.1` and `APP_VERSION_RUN_START=272`, so run #272 produces **1.1.0**, run #277 produces **1.1.5**, and run #286 produces **1.1.14**. The workflow run counter is shared by push, pull-request validation, and manual runs, so visible patch values can skip numbers. This is expected; never reset the counter or reuse a `versionCode`.
+For this series, `APP_VERSION_BASE=1.1`, so run #292 produces **1.1.292**, run #293 produces **1.1.293**, and so on. The workflow run counter is shared by pushes, pull-request validation, and manual runs. This is expected; never reset the counter or reuse a `versionCode`.
 
-When starting a new visible series such as `1.2.0`, change `APP_VERSION_BASE` to `1.2` and set `APP_VERSION_RUN_START` to the next unused workflow run number. Do not reset `versionCode` or the GitHub Actions run counter. Rolling Release tags still identify branch download slots; they are separate from both Android version fields.
+When starting a new visible series such as `1.2`, change only `APP_VERSION_BASE` to `1.2`. The next workflow run will automatically produce `1.2.<run_number>`; no starting run number or offset is required. Do not reset `versionCode` or the GitHub Actions run counter. Rolling Release tags still identify branch download slots; they are separate from both Android version fields.
 
 ## Signing
 

@@ -16,10 +16,9 @@ concurrency:
   group: android-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Shared by the build and publish steps. Step-local env values do not carry over.
+# The visible patch component and Android versionCode both use this workflow's global run number.
 env:
   APP_VERSION_BASE: '1.1'
-  APP_VERSION_RUN_START: '272'
 
 jobs:
   build:
@@ -89,13 +88,7 @@ jobs:
             exit 1
           fi
 
-          PATCH_NUMBER=$((RUN_NUMBER - APP_VERSION_RUN_START))
-          if (( PATCH_NUMBER < 0 )); then
-            echo "::error::GitHub Actions run number $RUN_NUMBER is before APP_VERSION_RUN_START=$APP_VERSION_RUN_START."
-            exit 1
-          fi
-
-          VERSION_NAME="${APP_VERSION_BASE}.${PATCH_NUMBER}"
+          VERSION_NAME="${APP_VERSION_BASE}.${RUN_NUMBER}"
           echo "App version: $VERSION_NAME (versionCode $RUN_NUMBER)"
           echo "App version: **$VERSION_NAME** (versionCode `$RUN_NUMBER`)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -130,12 +123,7 @@ jobs:
             exit 1
           fi
 
-          PATCH_NUMBER=$((GITHUB_RUN_NUMBER - APP_VERSION_RUN_START))
-          if (( PATCH_NUMBER < 0 )); then
-            echo "::error::GitHub Actions run number $GITHUB_RUN_NUMBER is before APP_VERSION_RUN_START=$APP_VERSION_RUN_START."
-            exit 1
-          fi
-          VERSION_NAME="${APP_VERSION_BASE}.${PATCH_NUMBER}"
+          VERSION_NAME="${APP_VERSION_BASE}.${GITHUB_RUN_NUMBER}"
 
           if [[ "$BRANCH_NAME" == "$DEFAULT_BRANCH" ]]; then
             TAG="latest"
