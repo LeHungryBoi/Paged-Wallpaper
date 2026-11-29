@@ -177,7 +177,18 @@ jobs:
             CREATE_ARGS+=(--latest)
           fi
 
-          gh release create "$TAG" "$APK#app-release.apk" "${CREATE_ARGS[@]}"
+          # Create as a draft, upload the APK, then publish. Keeping asset upload
+          # separate avoids runner gh argument-parsing differences and prevents an
+          # empty public Release from appearing if the upload fails.
+          CREATE_ARGS+=(--draft)
+          gh release create "$TAG" "${CREATE_ARGS[@]}"
+          gh release upload "$TAG" "$APK#app-release.apk" --repo "$GITHUB_REPOSITORY"
+
+          if [[ "$PRERELEASE" == "true" ]]; then
+            gh release edit "$TAG" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
+          else
+            gh release edit "$TAG" --draft=false --latest=true --repo "$GITHUB_REPOSITORY"
+          fi
 
           ACTUAL_TAG_SHA="$(gh api "$TAG_REF_API" --jq '.object.sha')"
           if [[ "$ACTUAL_TAG_SHA" != "$GITHUB_SHA" ]]; then
