@@ -213,12 +213,17 @@ class WallpaperSignalTracker(
             entryActive -> "RUN"
             else -> "IDLE"
         }
-        lines += "VIS:$visText KG:$kgText SCR:$scrText SURF:$surfaceText"
-        lines += "ZOOM:$zoomText SIZE:$dimensions"
+        lines += "VIS:$visText KG:$kgText SURF:$surfaceText SIZE:$dimensions"
         lines += String.format(
             Locale.US,
-            "ENTRY:$entryStatus p=%.2f A=%.2f Z=%.2f B=%.2f",
-            entryProgress,
+            "ZOOM:%s ENTRY:%s p=%.2f",
+            zoomText,
+            entryStatus,
+            entryProgress
+        )
+        lines += String.format(
+            Locale.US,
+            "FADE:A=%.2f SCALE:Z=%.2f BLUR:B=%.2f",
             entryBlackFadeAlpha,
             entryScale,
             entryBlurMix
