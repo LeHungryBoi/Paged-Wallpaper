@@ -37,7 +37,7 @@ Instructions and engineering guidelines for coding agents working in this reposi
 - Pull requests run unit tests and a debug APK build for validation only. PR runs do not publish Release assets or Actions Artifacts.
 - Open a PR into `gorilla` when the branch is complete and verified. Merge only after checks pass; the resulting push to `gorilla` updates the stable `latest` Release.
 - Give the user the GitHub Release download URL, not an Actions Artifact URL. Actions runs are for build logs and verification, not normal APK distribution.
-- Keep Android `versionCode` and `versionName` in the app's Gradle configuration. Do not inject `github.run_number` or fabricate a `1.0.x` version from workflow runs; rolling Release tags identify download slots, not app versions.
+- CI must pass GitHub Actions `github.run_number` as Android `versionCode` for every debug/release build. Generate `versionName` as `APP_VERSION_BASE.<github.run_number - APP_VERSION_RUN_START>`; the first run at the configured start is `.0`. Keep the Gradle properties `appVersionCode` and `appVersionName` as the interface. To start a new visible version series, update the base and set the run start to the next unused workflow run number. Never reset the Android `versionCode` or GitHub Actions run counter. Rolling Release tags are independent download-slot identifiers.
 - Keep the committed `debug.keystore` unchanged. The current release signing configuration falls back to this key when no private upload key is configured; regenerating it would break update compatibility with already-installed builds.
 - Preserve existing historical Releases unless explicitly asked to remove them.
 - See [docs/RELEASE_WORKFLOW.md](docs/RELEASE_WORKFLOW.md) for the release slot behavior and download URLs.

@@ -9,7 +9,7 @@ plugins {
 }
 
 val configuredVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 1
-val configuredVersionName = providers.gradleProperty("appVersionName").orNull ?: "1.1"
+val configuredVersionName = providers.gradleProperty("appVersionName").orNull ?: "1.1.0"
 
 android {
   namespace = "com.example"

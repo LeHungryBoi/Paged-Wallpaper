@@ -73,11 +73,27 @@ jobs:
       - name: Build APK
         env:
           EVENT_NAME: ${{ github.event_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          APP_VERSION_BASE: '1.1'
+          APP_VERSION_RUN_START: '272'
+        shell: bash
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            gradle assembleDebug
+          set -euo pipefail
+
+          PATCH_NUMBER=$((RUN_NUMBER - APP_VERSION_RUN_START))
+          if (( PATCH_NUMBER < 0 )); then
+            echo "::error::GitHub Actions run number $RUN_NUMBER is before APP_VERSION_RUN_START=$APP_VERSION_RUN_START."
+            exit 1
+          fi
+
+          VERSION_NAME="${APP_VERSION_BASE}.${PATCH_NUMBER}"
+          echo "App version: $VERSION_NAME (versionCode $RUN_NUMBER)"
+          echo "App version: **$VERSION_NAME** (versionCode `$RUN_NUMBER`)" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            gradle assembleDebug -PappVersionCode="$RUN_NUMBER" -PappVersionName="$VERSION_NAME"
           else
-            gradle assembleRelease
+            gradle assembleRelease -PappVersionCode="$RUN_NUMBER" -PappVersionName="$VERSION_NAME"
           fi
 
       - name: Publish branch rolling release

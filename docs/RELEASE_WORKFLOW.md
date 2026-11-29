@@ -41,7 +41,15 @@ The run summary also links to the branch's Release page. Use that link rather th
 
 ## App versioning
 
-The APK's Android `versionCode` and `versionName` come from `app/build.gradle.kts`. The CI workflow deliberately does not override them with `github.run_number`; rolling Release tags identify branch download slots and are separate from the app's user-facing version. Change the Gradle app version deliberately when making an actual app release/version change.
+CI assigns an automatic version to every debug and release APK:
+
+- Android `versionCode` is the GitHub Actions `github.run_number`. It increases across pushes, PR validation runs, and manual workflow runs. It is the internal Android update-order number and is never reset when the visible version changes.
+- Android `versionName` is `APP_VERSION_BASE.<patch>`, where `patch = github.run_number - APP_VERSION_RUN_START`. The first workflow run at the configured start number gets `.0`; subsequent runs increment automatically.
+- The Gradle app configuration reads these values from `-PappVersionCode` and `-PappVersionName`. Local builds fall back to `versionCode 1` and `versionName 1.1.0`.
+
+For this branch, the next run starts the visible series at **1.1.0**: `APP_VERSION_BASE=1.1` and `APP_VERSION_RUN_START=272` (the previous highest workflow run was #271). The next run number produces `1.1.0`; the following run produces `1.1.1`, and so on.
+
+When starting a new visible series such as `1.2.0`, change `APP_VERSION_BASE` to `1.2` and set `APP_VERSION_RUN_START` to the next unused workflow run number. Do not reset `versionCode` or the GitHub Actions run counter. Rolling Release tags still identify branch download slots; they are separate from both Android version fields.
 
 ## Signing
 
