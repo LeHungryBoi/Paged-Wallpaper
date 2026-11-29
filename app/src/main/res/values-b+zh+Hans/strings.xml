@@ -436,4 +436,5 @@
     <string name="flags_preview_mode_default">默认</string>
     <string name="flags_preview_mode_single">单页预览</string>
     <string name="flags_preview_mode_full">完整原图</string>
+    <string name="app_version_format">版本 %1$s（构建号 %2$d）</string>
 </resources>
