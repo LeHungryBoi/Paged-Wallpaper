@@ -30,15 +30,16 @@ Instructions and engineering guidelines for coding agents working in this reposi
 
 ## Git branches and rolling releases
 
-- Work on a focused feature branch for each substantial feature, risky refactor, or multi-file fix. Do not develop directly on `gorilla`.
-- Push meaningful checkpoints to the feature branch. Each successful branch push runs tests, builds a release APK, and updates that branch's own rolling GitHub Release. Its Release is marked **Pre-release**, and the `app-release.apk` asset is replaced in place.
-- Branch release tags use `rolling-<branch-slug>-<hash>`. Each branch therefore has a separate download slot. Do not create a new permanent tag or Release for every commit.
-- The repository's default branch is `gorilla`. Successful pushes to it update the stable, non-prerelease rolling Release at tag `latest`.
-- Pull requests run unit tests and a debug APK build for validation only. PR runs do not publish Release assets or Actions Artifacts.
-- Open a PR into `gorilla` when the branch is complete and verified. Merge only after checks pass; the resulting push to `gorilla` updates the stable `latest` Release.
-- Give the user the GitHub Release download URL, not an Actions Artifact URL. Actions runs are for build logs and verification, not normal APK distribution.
-- CI must pass GitHub Actions `github.run_number` as Android `versionCode` for every debug/release build. Generate `versionName` as `APP_VERSION_BASE.<github.run_number - APP_VERSION_RUN_START>`; the first run at the configured start is `.0`. Keep the Gradle properties `appVersionCode` and `appVersionName` as the interface. To start a new visible version series, update the base and set the run start to the next unused workflow run number. Never reset the Android `versionCode` or GitHub Actions run counter. Rolling Release tags are independent download-slot identifiers.
+- Read the repository's configured default branch from GitHub/repository metadata. Never assume the default branch is named `main` or `master`.
+- Do substantial work on focused feature branches, not directly on the default branch.
+- Every successful push to the default branch refreshes the stable GitHub Release at tag `latest`. It must not be marked Pre-release.
+- Every successful push to a non-default branch refreshes that branch's own Pre-release. Use the tag format `preview-<branch-slug>-<branch-hash>`: lowercase the full branch name, replace each run of non-alphanumeric characters with `-`, trim leading/trailing hyphens, truncate the slug to 40 characters, and append the first 12 hex characters of the SHA-256 hash of the full original branch name.
+- Each non-default branch has an independent rolling Release. Publishing one branch must never replace, delete, or otherwise affect another branch's Release.
+- Pull requests run unit tests and build validation only. They do not publish Releases or user-facing Actions Artifacts.
+- Serialize publishing runs for the same branch because they update the same tag. Different branches use independent concurrency groups and can publish independently. PR validation uses a separate group per PR.
+- When publishing, move the selected tag to the exact commit, delete/recreate only that tag's Release without deleting the tag, upload `app-release.apk`, then verify the tag SHA, Pre-release status, and APK asset.
+- Do not create permanent version tags or separate Releases for individual commits. Do not delete unrelated or historical Releases.
+- Merge completed feature PRs into the configured default branch only after verification. The resulting push updates `latest`.
+- CI must pass GitHub Actions `github.run_number` as Android `versionCode` for every debug/release build. Generate `versionName` as `APP_VERSION_BASE.<github.run_number - APP_VERSION_RUN_START>`; the first run at the configured start is `.0`. Keep Gradle properties `appVersionCode` and `appVersionName` as the interface. Never reset the Android `versionCode` or GitHub Actions run counter.
 - Keep the committed `debug.keystore` unchanged. The current release signing configuration falls back to this key when no private upload key is configured; regenerating it would break update compatibility with already-installed builds.
-- Preserve existing historical Releases unless explicitly asked to remove them.
-- See [docs/RELEASE_WORKFLOW.md](docs/RELEASE_WORKFLOW.md) for the release slot behavior and download URLs.
-
+- Give the user the direct GitHub Release APK URL, not an Actions Artifact URL. See [docs/RELEASE_WORKFLOW.md](docs/RELEASE_WORKFLOW.md).

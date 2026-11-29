@@ -4,24 +4,24 @@ This repository uses GitHub Releases as the normal APK download surface. Actions
 
 ## Branch lifecycle
 
-1. Keep `gorilla` as the integration and stable-release branch.
+1. Read the repository's configured default branch from GitHub metadata. In this repository it is currently `gorilla`, but the workflow must not hardcode that name.
 2. Create a focused feature branch for each substantial feature, risky refactor, or multi-file fix.
-3. Push useful checkpoints to the feature branch. Each successful push runs unit tests, builds a release APK, and updates that branch's existing rolling Release.
-4. Feature-branch Releases are marked **Pre-release**. Their branch-specific tag is `rolling-<branch-slug>-<hash>`; every successful push replaces the `app-release.apk` asset in the same Release.
+3. Push useful checkpoints to the feature branch. Each successful push runs unit tests, builds a release APK, and refreshes that branch's own Pre-release.
+4. Each non-default branch has a separate rolling Release slot. Its tag is `preview-<branch-slug>-<branch-hash>`; every successful push to that branch replaces only that branch's Release.
 5. Pull requests run unit tests and build a debug APK for validation only. PR runs do not publish Releases or Actions Artifacts.
-6. When the work is complete and verified, open a PR into `gorilla`. Merge only after the relevant checks pass.
-7. The resulting push to `gorilla` updates the stable rolling Release at the `latest` tag. It is not marked as a pre-release.
+6. When the work is complete and verified, open a PR into the configured default branch. Merge only after the relevant checks pass.
+7. The resulting push to the default branch updates the stable rolling Release at the `latest` tag. It is not marked as a pre-release.
 8. Delete a feature branch when it is no longer needed. Its last rolling preview Release remains available unless someone explicitly removes it.
 
 ## Release slots
 
 | Ref | Tag | GitHub Release type | Behavior |
 |---|---|---|---|
-| `gorilla` | `latest` | Stable latest Release | Each successful push replaces `app-release.apk` in the same Release |
-| Any other branch | `rolling-<branch-slug>-<hash>` | Pre-release | Each successful push replaces `app-release.apk` in that branch's own Release |
+| Repository default branch | `latest` | Stable latest Release | Each successful push replaces `app-release.apk` in the same Release |
+| Any non-default branch | `preview-<branch-slug>-<branch-hash>` | Pre-release | One independent slot per branch; only that branch's pushes replace it |
 | Pull request | None | No Release | Unit tests and debug build only |
 
-The short hash is calculated from the original branch name so branches with similar normalized names do not normally share the same release slot.
+The tag uses a lowercase branch-name slug (non-alphanumeric runs become `-`, trimmed and truncated to 40 characters), followed by the first 12 hex characters of the SHA-256 hash of the full original branch name. The hash prevents normalized branch names from colliding. Publishing runs for the same branch are serialized; different branches use independent concurrency groups and can publish independently.
 
 ## Download links
 
@@ -34,10 +34,10 @@ https://github.com/LeHungryBoi/Paged-Wallpaper/releases/download/latest/app-rele
 Feature preview APKs use the tag printed in the Actions run summary:
 
 ```text
-https://github.com/LeHungryBoi/Paged-Wallpaper/releases/download/rolling-BRANCH-SLUG-HASH/app-release.apk
+https://github.com/LeHungryBoi/Paged-Wallpaper/releases/download/preview-BRANCH-SLUG-BRANCH-HASH/app-release.apk
 ```
 
-The run summary also links to the branch's Release page. Use that link rather than guessing the normalized branch tag.
+The run summary prints the exact branch tag and links to its Release page. Use that link rather than guessing the normalized branch tag.
 
 ## App versioning
 
@@ -61,6 +61,8 @@ The project commits `debug.keystore` intentionally and uses it as the fallback k
 - Do not publish a new permanent Release or version tag for every commit.
 - Do not upload PR builds or normal branch builds as Actions Artifacts.
 - Do not publish a feature branch as stable.
+- Do not use one shared preview tag for all branches. Each non-default branch must update only its own Pre-release and leave every other branch's Release intact.
+- Move each tag to the exact publishing commit and verify the tag SHA, Release Pre-release state, and APK asset before reporting the download URL.
 - Do not merge unfinished work just to update the stable `latest` Release.
 - Verify the unit-test, APK-build, and release-publishing steps before reporting the download URL.
 - Preserve historical Releases unless the user explicitly requests cleanup.
