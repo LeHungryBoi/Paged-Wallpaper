@@ -1052,6 +1052,21 @@ fun MediaEditorScreen(
                             }
                         }
                         if (cropFillMode != CropFillMode.CROP) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("backdrop_settings_tabs_container"),
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.32f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1398,7 +1413,7 @@ fun MediaEditorScreen(
                                     )
                                 }
                             }
-
+                                }
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
