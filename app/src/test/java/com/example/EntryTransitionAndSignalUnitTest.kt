@@ -152,6 +152,40 @@ class EntryTransitionAndSignalUnitTest {
     }
 
     @Test
+    fun signalOverlayShowsEntryRenderStateSurfaceAndFrameGate() {
+        val tracker = WallpaperSignalTracker(maxHistory = 10, zoomSupported = true)
+        tracker.recordVisibility(
+            visible = true,
+            keyguardLocked = false,
+            screenInteractive = true,
+            timestampMillis = 1000L
+        )
+        tracker.recordDiagnosticEvent("ENT_START", "via=VIS_TRUE dur=390ms", timestampMillis = 1100L)
+        tracker.recordDiagnosticEvent("SURF_GONE", "visible=true entry=true", timestampMillis = 1200L)
+        tracker.recordDiagnosticEvent("SURF_SIZE", "size=1080x2400 valid=true", timestampMillis = 1300L)
+
+        val lines = tracker.buildOverlayLines(
+            entryProgress = 0.42f,
+            entryActive = true,
+            entryScale = 1.21f,
+            entryBlackFadeAlpha = 0.62f,
+            entryBlurMix = 0.30f,
+            surfaceReady = true,
+            surfaceWidth = 1080,
+            surfaceHeight = 2400,
+            renderInFlight = true,
+            animationWaitingForRender = true
+        )
+
+        assertTrue(lines.any { it == "SURF:READY 1080x2400" })
+        assertTrue(lines.any { it.contains("ENTRY:RUN") && it.contains("blk=0.62") && it.contains("scl=1.21") })
+        assertTrue(lines.any { it == "FRAME:BUSY WAIT:true" })
+        assertTrue(lines.any { it.contains("ENT_START") && it.contains("dur=390ms") })
+        assertTrue(lines.any { it.contains("SURF_GONE") })
+        assertTrue(lines.any { it.contains("SURF_SIZE") })
+    }
+
+    @Test
     fun lifecycleGuardDefersUntilSurfaceReadyAndTriggersOncePerSession() {
         val guard = EntryLifecycleGuard()
 
