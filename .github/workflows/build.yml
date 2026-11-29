@@ -73,12 +73,11 @@ jobs:
       - name: Build APK
         env:
           EVENT_NAME: ${{ github.event_name }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            gradle assembleDebug -PappVersionCode="$RUN_NUMBER" -PappVersionName="1.0.$RUN_NUMBER"
+            gradle assembleDebug
           else
-            gradle assembleRelease -PappVersionCode="$RUN_NUMBER" -PappVersionName="1.0.$RUN_NUMBER"
+            gradle assembleRelease
           fi
 
       - name: Publish branch rolling release
