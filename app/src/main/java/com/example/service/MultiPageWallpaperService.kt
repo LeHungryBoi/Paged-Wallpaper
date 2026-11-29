@@ -384,7 +384,7 @@ class MultiPageWallpaperService : WallpaperService() {
                         screenInteractive = screenInteractive,
                         nowNanos = System.nanoTime()
                     )
-                    applyEntryDecision(decision, state)
+                    applyEntryDecision(decision, state, "VIS_TRUE")
                 } else {
                     syncDarkenState(state = state, animateIfVisible = true)
                 }
@@ -399,6 +399,9 @@ class MultiPageWallpaperService : WallpaperService() {
                 edgeOverScrollController.reset()
                 stopOffsetAnimation()
                 releaseMotionBlurBuffer()
+                val entryWasActive = entryTransitionController.isActive
+                val pendingSurfaceEntry = entryLifecycleGuard.pendingEntryOnSurfaceReady
+                val pendingUnlockEntry = entryLifecycleGuard.pendingEntryOnUnlock
                 entryLifecycleGuard.onVisibilityChanged(
                     visible = false,
                     wasVisible = wasVisible,
@@ -408,6 +411,12 @@ class MultiPageWallpaperService : WallpaperService() {
                     screenInteractive = screenInteractive,
                     nowNanos = System.nanoTime()
                 )
+                if (entryWasActive || pendingSurfaceEntry || pendingUnlockEntry) {
+                    signalTracker.recordDiagnosticEvent(
+                        "ENT_RESET",
+                        "via=VIS_FALSE active=$entryWasActive waitSurface=$pendingSurfaceEntry waitUnlock=$pendingUnlockEntry"
+                    )
+                }
                 entryTransitionController.reset()
                 darkenTransitionController.snapTo(darkenTransitionController.targetMix >= 0.5f)
                 syncSignalOverlayWindow()
@@ -430,24 +439,58 @@ class MultiPageWallpaperService : WallpaperService() {
         private fun isSurfaceReadyForEntry(): Boolean =
             surfaceHolder?.surface?.isValid == true && surfaceWidth > 0 && surfaceHeight > 0
 
-        private fun applyEntryDecision(decision: EntryTriggerDecision, state: WallpaperAppState) {
+        private fun applyEntryDecision(
+            decision: EntryTriggerDecision,
+            state: WallpaperAppState,
+            source: String
+        ) {
             when (decision) {
-                EntryTriggerDecision.TRIGGER_NOW -> triggerEntryTransitionNow(state)
-                EntryTriggerDecision.RESET -> entryTransitionController.reset()
-                EntryTriggerDecision.DEFER_UNTIL_SURFACE_READY,
+                EntryTriggerDecision.TRIGGER_NOW -> triggerEntryTransitionNow(state, source)
+                EntryTriggerDecision.RESET -> {
+                    signalTracker.recordDiagnosticEvent(
+                        "ENT_RESET",
+                        "via=$source unlock=${entryLifecycleGuard.pendingEntryOnUnlock}"
+                    )
+                    entryTransitionController.reset()
+                }
+                EntryTriggerDecision.DEFER_UNTIL_SURFACE_READY -> {
+                    signalTracker.recordDiagnosticEvent("ENT_WAIT", "via=$source surface=not_ready")
+                }
                 EntryTriggerDecision.NONE -> Unit
             }
+            syncSignalOverlayWindow()
         }
 
-        private fun triggerEntryTransitionNow(state: WallpaperAppState) {
+        private fun triggerEntryTransitionNow(state: WallpaperAppState, source: String) {
             if (!state.resumeFadeEnabled) {
+                signalTracker.recordDiagnosticEvent("ENT_SKIP", "via=$source disabled")
                 entryTransitionController.reset()
                 entryLifecycleGuard.onEntryDisabled()
+                syncSignalOverlayWindow()
                 return
             }
             entryTransitionController.trigger(state.entryDurationMs)
+            signalTracker.recordDiagnosticEvent(
+                "ENT_START",
+                "via=$source dur=${state.entryDurationMs}ms"
+            )
             lastAnimationFrameTimeNanos = 0L
             nextAnimationFrameDeadlineNanos = 0L
+            syncSignalOverlayWindow()
+        }
+
+        private fun interruptEntryTransition(source: String) {
+            if (!entryTransitionController.isActive) return
+            val wasInterrupted = entryTransitionController.isInterrupted
+            val progress = entryTransitionController.linearProgress
+            entryTransitionController.interrupt()
+            if (!wasInterrupted && entryTransitionController.isInterrupted) {
+                signalTracker.recordDiagnosticEvent(
+                    "ENT_INT",
+                    "via=$source p=$progress"
+                )
+                syncSignalOverlayWindow()
+            }
         }
 
         private fun syncSignalOverlayWindow(precomputedLines: List<String>? = null) {
@@ -467,7 +510,18 @@ class MultiPageWallpaperService : WallpaperService() {
                     blurEnabled = state.entryBlurEnabled,
                     blurMaxMix = state.entryBlurStrength
                 )
-                signalTracker.buildOverlayLines(entryState.progress, entryState.isActive)
+                signalTracker.buildOverlayLines(
+                    entryProgress = entryState.progress,
+                    entryActive = entryState.isActive,
+                    entryScale = entryState.scale,
+                    entryBlackFadeAlpha = entryState.blackFadeAlpha,
+                    entryBlurMix = entryState.blurMix,
+                    surfaceReady = isSurfaceReadyForEntry(),
+                    surfaceWidth = surfaceWidth,
+                    surfaceHeight = surfaceHeight,
+                    renderInFlight = renderFrameGate.isInFlight,
+                    animationWaitingForRender = animationWaitingForRender
+                )
             }
             signalOverlayWindow.update(true, lines)
         }
@@ -488,10 +542,14 @@ class MultiPageWallpaperService : WallpaperService() {
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
+            signalTracker.recordDiagnosticEvent(
+                "SURF_NEW",
+                "valid=${holder.surface.isValid} size=${surfaceWidth}x${surfaceHeight}"
+            )
             getGpuRenderer()?.onSurfaceChanged(holder.surface, surfaceWidth, surfaceHeight)
             val state = repository.appState.value
             if (isSurfaceReadyForEntry() && entryLifecycleGuard.onSurfaceReady(isVisible, state.resumeFadeEnabled)) {
-                triggerEntryTransitionNow(state)
+                triggerEntryTransitionNow(state, "SURFACE_READY")
             }
             if (isVisible && surfaceWidth > 0 && surfaceHeight > 0) {
                 drawFrame()
@@ -505,11 +563,15 @@ class MultiPageWallpaperService : WallpaperService() {
             super.onSurfaceChanged(holder, format, width, height)
             surfaceWidth = width
             surfaceHeight = height
+            signalTracker.recordDiagnosticEvent(
+                "SURF_SIZE",
+                "size=${width}x$height valid=${holder.surface.isValid}"
+            )
             repository.updateRenderDimensions(width, height)
             getGpuRenderer()?.onSurfaceChanged(holder.surface, width, height)
             val state = repository.appState.value
             if (isSurfaceReadyForEntry() && entryLifecycleGuard.onSurfaceReady(isVisible, state.resumeFadeEnabled)) {
-                triggerEntryTransitionNow(state)
+                triggerEntryTransitionNow(state, "SURFACE_READY")
             }
             preferredSurfaceFrameRate = null
             updateSurfaceFrameRate()
@@ -517,9 +579,15 @@ class MultiPageWallpaperService : WallpaperService() {
             if (isVisible && isOffsetAnimationNeeded()) {
                 scheduleOffsetAnimationFrame()
             }
+            syncSignalOverlayWindow()
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            signalTracker.recordDiagnosticEvent(
+                "SURF_GONE",
+                "visible=$isVisible entry=${entryTransitionController.isActive}"
+            )
+            syncSignalOverlayWindow()
             stopOffsetAnimation()
             renderFrameGate.cancel()
             animationWaitingForRender = false
@@ -699,7 +767,7 @@ class MultiPageWallpaperService : WallpaperService() {
                     screenInteractive = isScreenInteractiveOrNull()
                 )
                 if (isVisible && entryTransitionController.isActive) {
-                    entryTransitionController.interrupt()
+                    interruptEntryTransition("OFFSET_CHANGED")
                 }
             }
 
@@ -759,7 +827,7 @@ class MultiPageWallpaperService : WallpaperService() {
                     currentXOffset = edgeOverScrollController.lockedEdgeOffset
                     renderedXOffset = edgeOverScrollController.lockedEdgeOffset
                     if (entryTransitionController.isActive) {
-                        entryTransitionController.interrupt()
+                        interruptEntryTransition("EDGE_OVERSCROLL")
                         scheduleOffsetAnimationFrame()
                     } else {
                         stopOffsetAnimation()
@@ -776,7 +844,7 @@ class MultiPageWallpaperService : WallpaperService() {
                     renderedXOffset = edgeOverScrollController.lockedEdgeOffset
                 } else if (abs(currentXOffset - renderedXOffset) > OFFSET_EPSILON) {
                     if (entryTransitionController.isActive) {
-                        entryTransitionController.interrupt()
+                        interruptEntryTransition("TOUCH_OFFSET_SETTLE")
                     }
                     offsetDirection = swipeDirectionLock.onOffsetChanged(
                         previousOffset = renderedXOffset,
@@ -922,7 +990,7 @@ class MultiPageWallpaperService : WallpaperService() {
                                     keyguardLocked = isKeyguardLockedOrNull(),
                                     screenInteractive = isScreenInteractiveOrNull()
                                 )
-                                applyEntryDecision(decision, state)
+                                applyEntryDecision(decision, state, "USER_PRESENT")
                                 syncDarkenState(state = state, animateIfVisible = false)
                                 syncSignalOverlayWindow()
                                 if (isVisible) {
@@ -947,7 +1015,7 @@ class MultiPageWallpaperService : WallpaperService() {
                                     keyguardLocked = keyguardLocked,
                                     nowNanos = System.nanoTime()
                                 )
-                                applyEntryDecision(decision, state)
+                                applyEntryDecision(decision, state, "SCREEN_ON")
                                 syncSignalOverlayWindow()
                                 if (isVisible) {
                                     if (entryTransitionController.isActive || darkChanged) {
@@ -1087,9 +1155,17 @@ class MultiPageWallpaperService : WallpaperService() {
 
             if (entryTransitionController.isActive) {
                 if (repository.appState.value.resumeFadeEnabled) {
+                    val wasInterrupted = entryTransitionController.isInterrupted
                     val clampedStepNanos = elapsedNanos.coerceAtMost(MAX_ENTRY_STEP_NANOS)
                     entryTransitionController.step(clampedStepNanos)
+                    if (!entryTransitionController.isActive) {
+                        signalTracker.recordDiagnosticEvent(
+                            "ENT_DONE",
+                            if (wasInterrupted) "mode=interrupt_blend" else "mode=normal"
+                        )
+                    }
                 } else {
+                    signalTracker.recordDiagnosticEvent("ENT_RESET", "via=SETTING_DISABLED")
                     entryTransitionController.reset()
                     entryLifecycleGuard.onEntryDisabled()
                 }
@@ -1200,7 +1276,18 @@ class MultiPageWallpaperService : WallpaperService() {
                 blurMaxMix = state.entryBlurStrength
             )
             val signalLines = if (state.showSignalDebugOverlay) {
-                signalTracker.buildOverlayLines(entryState.progress, entryState.isActive)
+                signalTracker.buildOverlayLines(
+                    entryProgress = entryState.progress,
+                    entryActive = entryState.isActive,
+                    entryScale = entryState.scale,
+                    entryBlackFadeAlpha = entryState.blackFadeAlpha,
+                    entryBlurMix = entryState.blurMix,
+                    surfaceReady = isSurfaceReadyForEntry(),
+                    surfaceWidth = surfaceWidth,
+                    surfaceHeight = surfaceHeight,
+                    renderInFlight = renderFrameGate.isInFlight,
+                    animationWaitingForRender = animationWaitingForRender
+                )
             } else {
                 emptyList()
             }
@@ -1350,6 +1437,7 @@ class MultiPageWallpaperService : WallpaperService() {
         private fun finishRenderFrame(frameId: Long) {
             if (engineDestroyed) return
             val completion = renderFrameGate.completeFrame(frameId) ?: return
+            syncSignalOverlayWindow()
             val deferred = completion.deferredRedraw
             if (deferred != null) {
                 drawFrame(fromOffsetUpdate = deferred.fromOffsetUpdate)
@@ -1381,6 +1469,8 @@ class MultiPageWallpaperService : WallpaperService() {
 
         private fun onGpuRenderingFailed(frameId: Long) {
             WallpaperDiagnosticsRecorder.recordFrameFailure(frameId, "gpu_renderer_failed")
+            signalTracker.recordDiagnosticEvent("FRAME_FAIL", "gpu_renderer_failed")
+            syncSignalOverlayWindow()
             if (engineDestroyed || gpuRenderingFailed || !renderFrameGate.isCurrent(frameId)) return
             gpuRenderingFailed = true
             gpuRenderer?.release()
