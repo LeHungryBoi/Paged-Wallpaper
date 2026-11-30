@@ -567,14 +567,18 @@ internal class WallpaperSceneComposer(
                 drawScaledTexture(
                     it.blurredTextureId, frame, 1f, (1f - eased) * blurStrength,
                     darkTextureId = pageATex.darkBlendTarget?.blurredTextureId ?: 0,
-                    darkMix = pageATex.darkMix
+                    darkMix = pageATex.darkMix,
+                    uvOffsetX = staticPageUvOffsetX(it, frame),
+                    uvScaleX = staticPageUvScaleX(it, frame)
                 )
             }
             pageB?.takeIf { it.blurredTextureId != 0 }?.let {
                 drawScaledTexture(
                     it.blurredTextureId, frame, 1f, eased * blurStrength,
                     darkTextureId = pageBTex.darkBlendTarget?.blurredTextureId ?: 0,
-                    darkMix = pageBTex.darkMix
+                    darkMix = pageBTex.darkMix,
+                    uvOffsetX = staticPageUvOffsetX(it, frame),
+                    uvScaleX = staticPageUvScaleX(it, frame)
                 )
             }
         }
@@ -594,7 +598,9 @@ internal class WallpaperSceneComposer(
                 blurredTextureId = pageA.blurredTextureId,
                 darkTextureId = pageATex.darkBlendTarget?.textureId ?: 0,
                 darkBlurredTextureId = pageATex.darkBlendTarget?.blurredTextureId ?: 0,
-                darkMix = pageATex.darkMix
+                darkMix = pageATex.darkMix,
+                uvOffsetX = staticPageUvOffsetX(pageA, frame),
+                uvScaleX = staticPageUvScaleX(pageA, frame)
             )
         }
         if (pageB != null && p > 0f) {
@@ -603,7 +609,9 @@ internal class WallpaperSceneComposer(
                 blurredTextureId = pageB.blurredTextureId,
                 darkTextureId = pageBTex.darkBlendTarget?.textureId ?: 0,
                 darkBlurredTextureId = pageBTex.darkBlendTarget?.blurredTextureId ?: 0,
-                darkMix = pageBTex.darkMix
+                darkMix = pageBTex.darkMix,
+                uvOffsetX = staticPageUvOffsetX(pageB, frame),
+                uvScaleX = staticPageUvScaleX(pageB, frame)
             )
         }
     }
@@ -666,6 +674,8 @@ internal class WallpaperSceneComposer(
         pivotX: Float
     ) {
         val page = pageTex.primary ?: return
+        val uvOffsetX = staticPageUvOffsetX(page, frame)
+        val uvScaleX = staticPageUvScaleX(page, frame)
         cubeCamera.save()
         cubeCamera.rotateY(rotation)
         graphicsMatrix.reset()
@@ -682,6 +692,8 @@ internal class WallpaperSceneComposer(
         sink.drawTexturedQuad(
             textureId = page.textureId,
             mvp = mvpMatrix,
+            uvOffsetX = uvOffsetX,
+            uvScaleX = uvScaleX,
             alpha = 1f,
             darkTextureId = pageTex.darkBlendTarget?.textureId ?: 0,
             darkMix = pageTex.darkMix
@@ -691,6 +703,8 @@ internal class WallpaperSceneComposer(
             sink.drawTexturedQuad(
                 textureId = page.blurredTextureId,
                 mvp = mvpMatrix,
+                uvOffsetX = uvOffsetX,
+                uvScaleX = uvScaleX,
                 alpha = mix,
                 red = mix,
                 green = mix,
@@ -700,6 +714,14 @@ internal class WallpaperSceneComposer(
             )
         }
     }
+
+    private fun staticPageUvOffsetX(page: PageTexture, frame: GpuFrameRequest): Float =
+        if (page.originalWidth <= frame.width) 0f
+        else page.leftTravelPx.toFloat() / page.originalWidth
+
+    private fun staticPageUvScaleX(page: PageTexture, frame: GpuFrameRequest): Float =
+        if (page.originalWidth <= frame.width) 1f
+        else frame.width.toFloat() / page.originalWidth
 
     private fun drawPage(
         pageTex: PageRenderTextures,
@@ -755,7 +777,9 @@ internal class WallpaperSceneComposer(
         blurredTextureId: Int = 0,
         darkTextureId: Int = 0,
         darkBlurredTextureId: Int = 0,
-        darkMix: Float = 0f
+        darkMix: Float = 0f,
+        uvOffsetX: Float = 0f,
+        uvScaleX: Float = 1f
     ) {
         val width = frame.width * scale
         val height = frame.height * scale
@@ -763,12 +787,16 @@ internal class WallpaperSceneComposer(
         val top = (frame.height - height) / 2f
         drawTextureModel(
             textureId, left, top, width, height, alpha,
+            uvOffsetX = uvOffsetX,
+            uvScaleX = uvScaleX,
             darkTextureId = darkTextureId, darkMix = darkMix
         )
         if (frame.entryBlurMix > 0.004f && blurredTextureId != 0) {
             val mix = (frame.entryBlurMix * alpha).coerceIn(0f, 1f)
             drawTextureModel(
                 blurredTextureId, left, top, width, height, mix,
+                uvOffsetX = uvOffsetX,
+                uvScaleX = uvScaleX,
                 red = mix, green = mix, blue = mix,
                 darkTextureId = darkBlurredTextureId, darkMix = darkMix
             )
