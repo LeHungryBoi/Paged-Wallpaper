@@ -152,6 +152,9 @@ internal class VulkanWallpaperRenderer(
         renderHandler.post {
             if (released) return@post
             if (sizeChanged) {
+                scheduledPrewarmKey = null
+                prewarmPageIndices = emptyList()
+                prewarmPageCursor = 0
                 composer.onDimensionsChanged()
             }
             if (nativeHandle != 0L && surface.isValid) {
@@ -385,7 +388,11 @@ internal class VulkanWallpaperRenderer(
 
         val pageIndex = prewarmPageIndices.getOrNull(prewarmPageCursor)
         if (pageIndex != null) {
-            composer.prewarmConfiguredPage(pending.request, pageIndex)
+            try {
+                composer.prewarmConfiguredPage(pending.request, pageIndex)
+            } catch (error: Throwable) {
+                Log.e(TAG, "Failed to prewarm page $pageIndex", error)
+            }
             prewarmPageCursor++
         }
         if (prewarmPageCursor < prewarmPageIndices.size) {
