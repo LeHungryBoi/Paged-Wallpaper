@@ -1055,7 +1055,7 @@ class GpuWallpaperRenderer(
             return null
         }
         var blurredTextureId = 0
-        try {
+        return try {
             val blurCreationStartedAt = System.nanoTime()
             val blurred = ImageProcessingUtils.createSmoothBlurredCopy(bitmap)
             val blurCreationNs = System.nanoTime() - blurCreationStartedAt
