@@ -757,7 +757,9 @@ class GpuWallpaperRenderer(
                     scale = 1f,
                     alpha = (1f - eased) * blurStrength,
                     darkTextureId = pageATex.darkBlendTarget?.blurredTextureId ?: 0,
-                    darkMix = pageATex.darkMix
+                    darkMix = pageATex.darkMix,
+                    uvOffsetX = staticPageUvOffsetX(it, frame),
+                    uvScaleX = staticPageUvScaleX(it, frame)
                 )
             }
             pageB?.let {
@@ -767,7 +769,9 @@ class GpuWallpaperRenderer(
                     scale = 1f,
                     alpha = eased * blurStrength,
                     darkTextureId = pageBTex.darkBlendTarget?.blurredTextureId ?: 0,
-                    darkMix = pageBTex.darkMix
+                    darkMix = pageBTex.darkMix,
+                    uvOffsetX = staticPageUvOffsetX(it, frame),
+                    uvScaleX = staticPageUvScaleX(it, frame)
                 )
             }
         }
@@ -790,7 +794,9 @@ class GpuWallpaperRenderer(
                 blurredTextureId = pageA.blurredTextureId,
                 darkTextureId = pageATex.darkBlendTarget?.textureId ?: 0,
                 darkBlurredTextureId = pageATex.darkBlendTarget?.blurredTextureId ?: 0,
-                darkMix = pageATex.darkMix
+                darkMix = pageATex.darkMix,
+                uvOffsetX = staticPageUvOffsetX(pageA, frame),
+                uvScaleX = staticPageUvScaleX(pageA, frame)
             )
         }
         if (pageB != null && p > 0f) {
@@ -802,7 +808,9 @@ class GpuWallpaperRenderer(
                 blurredTextureId = pageB.blurredTextureId,
                 darkTextureId = pageBTex.darkBlendTarget?.textureId ?: 0,
                 darkBlurredTextureId = pageBTex.darkBlendTarget?.blurredTextureId ?: 0,
-                darkMix = pageBTex.darkMix
+                darkMix = pageBTex.darkMix,
+                uvOffsetX = staticPageUvOffsetX(pageB, frame),
+                uvScaleX = staticPageUvScaleX(pageB, frame)
             )
         }
     }
@@ -900,6 +908,8 @@ class GpuWallpaperRenderer(
         pivotX: Float
     ) {
         val page = pageTex.primary ?: return
+        val uvOffsetX = staticPageUvOffsetX(page, frame)
+        val uvScaleX = staticPageUvScaleX(page, frame)
         cubeCamera.save()
         cubeCamera.rotateY(rotation)
         graphicsMatrix.reset()
@@ -920,9 +930,9 @@ class GpuWallpaperRenderer(
         GlMatrix.multiplyMM(modelMatrix, 0, cubeMatrix, 0, cubeScaleMatrix, 0)
         drawTexturedQuad(
             textureId = page.textureId,
-            uvOffsetX = 0f,
+            uvOffsetX = uvOffsetX,
             uvOffsetY = 0f,
-            uvScaleX = 1f,
+            uvScaleX = uvScaleX,
             uvScaleY = 1f,
             alpha = 1f,
             darkTextureId = pageTex.darkBlendTarget?.textureId ?: 0,
@@ -932,9 +942,9 @@ class GpuWallpaperRenderer(
             val mix = frame.entryBlurMix.coerceIn(0f, 1f)
             drawTexturedQuad(
                 textureId = page.blurredTextureId,
-                uvOffsetX = 0f,
+                uvOffsetX = uvOffsetX,
                 uvOffsetY = 0f,
-                uvScaleX = 1f,
+                uvScaleX = uvScaleX,
                 uvScaleY = 1f,
                 alpha = mix,
                 red = mix,
@@ -1124,6 +1134,14 @@ class GpuWallpaperRenderer(
         }
     }
 
+    private fun staticPageUvOffsetX(page: PageTexture, frame: GpuFrameRequest): Float =
+        if (page.originalWidth <= frame.width) 0f
+        else page.leftTravelPx.toFloat() / page.originalWidth
+
+    private fun staticPageUvScaleX(page: PageTexture, frame: GpuFrameRequest): Float =
+        if (page.originalWidth <= frame.width) 1f
+        else frame.width.toFloat() / page.originalWidth
+
     private fun drawPage(
         pageTex: PageRenderTextures,
         left: Int,
@@ -1195,7 +1213,9 @@ class GpuWallpaperRenderer(
         blurredTextureId: Int = 0,
         darkTextureId: Int = 0,
         darkBlurredTextureId: Int = 0,
-        darkMix: Float = 0f
+        darkMix: Float = 0f,
+        uvOffsetX: Float = 0f,
+        uvScaleX: Float = 1f
     ) {
         val width = frame.width * scale
         val height = frame.height * scale
@@ -1206,6 +1226,8 @@ class GpuWallpaperRenderer(
             width = width,
             height = height,
             alpha = alpha,
+            uvOffsetX = uvOffsetX,
+            uvScaleX = uvScaleX,
             darkTextureId = darkTextureId,
             darkMix = darkMix
         )
@@ -1221,6 +1243,8 @@ class GpuWallpaperRenderer(
                 red = mix,
                 green = mix,
                 blue = mix,
+                uvOffsetX = uvOffsetX,
+                uvScaleX = uvScaleX,
                 darkTextureId = darkBlurredTextureId,
                 darkMix = darkMix
             )
