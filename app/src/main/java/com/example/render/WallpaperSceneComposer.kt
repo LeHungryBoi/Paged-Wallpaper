@@ -77,8 +77,7 @@ internal class WallpaperSceneComposer(
         val originalWidth: Int,
         val originalHeight: Int,
         val leftTravelPx: Int,
-        val rightTravelPx: Int,
-        val sharedImage: Boolean
+        val rightTravelPx: Int
     )
 
     private data class PageRenderTextures(
@@ -419,8 +418,7 @@ internal class WallpaperSceneComposer(
             originalWidth = bitmap.width,
             originalHeight = bitmap.height,
             leftTravelPx = parallax.leftTravelPx,
-            rightTravelPx = parallax.rightTravelPx,
-            sharedImage = sharedImage
+            rightTravelPx = parallax.rightTravelPx
         )
         val prev = pageTextures.put(slot, texture)
         if (prev != null) {
