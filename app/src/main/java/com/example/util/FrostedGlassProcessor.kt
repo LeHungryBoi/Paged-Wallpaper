@@ -6,13 +6,13 @@ import kotlin.math.roundToInt
 /**
  * CPU-side micro-normal approximation for frosted glass.
  *
- * The wallpaper backdrop is blurred before it reaches this processor. A deterministic, multi-scale
- * roughness field then locally displaces those samples and adds restrained surface grain. This is
- * done once while preparing the wallpaper bitmap, never during live wallpaper frames.
+ * The backdrop is blurred before it reaches this processor. A deterministic, multi-scale
+ * roughness field then locally refracts those samples. Correlated value noise creates rounded,
+ * irregular micro-bumps instead of a flat layer of random pixel grain.
  */
 object FrostedGlassProcessor {
-    private const val REFRACTION_STRENGTH = 20f
-    private const val MICRO_GRAIN_STRENGTH = 24f
+    private const val REFRACTION_STRENGTH = 130f
+    private const val MICRO_GRAIN_STRENGTH = 12f
     private val heightFieldLock = Any()
     private var cachedWidth = 0
     private var cachedHeight = 0
@@ -39,15 +39,12 @@ object FrostedGlassProcessor {
                 val above = topRow + x
                 val below = bottomRow + x
 
-                // The height-field gradient approximates a normal map and bends the sampled image.
                 val roughness = 0.78f + heightField[index] * 0.44f
                 val offsetX = (heightField[right] - heightField[left]) * REFRACTION_STRENGTH * roughness
                 val offsetY = (heightField[below] - heightField[above]) * REFRACTION_STRENGTH * roughness
                 val refracted = sampleBilinear(
                     sourcePixels, width, height, x + offsetX, y + offsetY
                 )
-
-                // Surface luminance variation keeps the frost visible over a strongly blurred image.
                 val grain = ((heightField[index] - 0.5f) * MICRO_GRAIN_STRENGTH).roundToInt()
                 outputPixels[index] = addNeutralGrain(refracted, grain)
             }
@@ -69,50 +66,62 @@ object FrostedGlassProcessor {
         }
 
     private fun createHeightField(width: Int, height: Int): FloatArray {
-        val fineNoise = FloatArray(width * height)
-        var seed = 0x5DEECE66DL
-        for (index in fineNoise.indices) {
-            seed = (seed * 0x5DEECE66DL + 0xBL) and ((1L shl 48) - 1L)
-            fineNoise[index] = ((seed ushr 16) and 0xFFL).toFloat() / 255f
+        val fine = createValueNoise(width, height, cellSize = 2, seed = 12345L)
+        val medium = createValueNoise(width, height, cellSize = 5, seed = 23456L)
+        val broad = createValueNoise(width, height, cellSize = 13, seed = 34567L)
+        return FloatArray(width * height) { index ->
+            fine[index] * 0.50f + medium[index] * 0.34f + broad[index] * 0.16f
         }
-        val mediumNoise = boxBlur(fineNoise, width, height, radius = 2)
-        val broadNoise = boxBlur(mediumNoise, width, height, radius = 7)
-        for (index in mediumNoise.indices) {
-            mediumNoise[index] =
-                fineNoise[index] * 0.58f +
-                mediumNoise[index] * 0.30f +
-                broadNoise[index] * 0.12f
-        }
-        return mediumNoise
     }
 
-    private fun boxBlur(source: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
-        val horizontal = FloatArray(source.size)
-        val output = FloatArray(source.size)
-        val windowSize = (radius * 2 + 1).toFloat()
-        for (y in 0 until height) {
-            val row = y * width
-            var sum = 0f
-            for (offset in -radius..radius) sum += source[row + offset.coerceIn(0, width - 1)]
-            for (x in 0 until width) {
-                horizontal[row + x] = sum / windowSize
-                val removeX = (x - radius).coerceIn(0, width - 1)
-                val addX = (x + radius + 1).coerceIn(0, width - 1)
-                sum += source[row + addX] - source[row + removeX]
+    /** Smooth, tile-free value noise. Cell sizes are measured in output pixels. */
+    private fun createValueNoise(
+        width: Int,
+        height: Int,
+        cellSize: Int,
+        seed: Long
+    ): FloatArray {
+        val gridWidth = width / cellSize + 2
+        val gridHeight = height / cellSize + 2
+        val lattice = FloatArray(gridWidth * gridHeight)
+        for (gridY in 0 until gridHeight) {
+            for (gridX in 0 until gridWidth) {
+                lattice[gridY * gridWidth + gridX] = hashNoise(gridX, gridY, seed)
             }
         }
-        for (x in 0 until width) {
-            var sum = 0f
-            for (offset in -radius..radius) sum += horizontal[offset.coerceIn(0, height - 1) * width + x]
-            for (y in 0 until height) {
-                output[y * width + x] = sum / windowSize
-                val removeY = (y - radius).coerceIn(0, height - 1)
-                val addY = (y + radius + 1).coerceIn(0, height - 1)
-                sum += horizontal[addY * width + x] - horizontal[removeY * width + x]
+
+        val output = FloatArray(width * height)
+        for (y in 0 until height) {
+            val gridY = y / cellSize
+            val fractionY = smoothStep((y % cellSize).toFloat() / cellSize)
+            val row = y * width
+            val latticeRow = gridY * gridWidth
+            val nextLatticeRow = (gridY + 1) * gridWidth
+            for (x in 0 until width) {
+                val gridX = x / cellSize
+                val fractionX = smoothStep((x % cellSize).toFloat() / cellSize)
+                val topLeft = lattice[latticeRow + gridX]
+                val topRight = lattice[latticeRow + gridX + 1]
+                val bottomLeft = lattice[nextLatticeRow + gridX]
+                val bottomRight = lattice[nextLatticeRow + gridX + 1]
+                val top = topLeft + (topRight - topLeft) * fractionX
+                val bottom = bottomLeft + (bottomRight - bottomLeft) * fractionX
+                output[row + x] = top + (bottom - top) * fractionY
             }
         }
         return output
     }
+
+    private fun hashNoise(x: Int, y: Int, seed: Long): Float {
+        var value = seed xor (x.toLong() * -7046029254386353131L) xor
+            (y.toLong() * -4417276706812531889L)
+        value = (value xor (value ushr 30)) * -4658895280553007687L
+        value = (value xor (value ushr 27)) * -7723592293110705685L
+        value = value xor (value ushr 31)
+        return ((value ushr 40) and 0xFFFFFFL).toFloat() / 16777215f
+    }
+
+    private fun smoothStep(value: Float): Float = value * value * (3f - 2f * value)
 
     private fun sampleBilinear(pixels: IntArray, width: Int, height: Int, x: Float, y: Float): Int {
         val px = x.coerceIn(0f, (width - 1).toFloat())
@@ -136,12 +145,12 @@ object FrostedGlassProcessor {
     }
 
     private fun bilinearChannel(c00: Int, c10: Int, c01: Int, c11: Int, shift: Int, fx: Float, fy: Float): Int {
-        val tl = (c00 ushr shift) and 0xFF
-        val tr = (c10 ushr shift) and 0xFF
-        val bl = (c01 ushr shift) and 0xFF
-        val br = (c11 ushr shift) and 0xFF
-        val top = tl + (tr - tl) * fx
-        val bottom = bl + (br - bl) * fx
+        val topLeft = (c00 ushr shift) and 0xFF
+        val topRight = (c10 ushr shift) and 0xFF
+        val bottomLeft = (c01 ushr shift) and 0xFF
+        val bottomRight = (c11 ushr shift) and 0xFF
+        val top = topLeft + (topRight - topLeft) * fx
+        val bottom = bottomLeft + (bottomRight - bottomLeft) * fx
         return (top + (bottom - top) * fy).roundToInt().coerceIn(0, 255)
     }
 
