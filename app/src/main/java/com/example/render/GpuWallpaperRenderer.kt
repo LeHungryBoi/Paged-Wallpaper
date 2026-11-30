@@ -164,6 +164,9 @@ class GpuWallpaperRenderer(
         renderHandler.post {
             if (released) return@post
             if (sizeChanged) {
+                scheduledPrewarmKey = null
+                prewarmPageIndices = emptyList()
+                prewarmPageCursor = 0
                 releasePageTextures()
                 releaseMotionBlurTarget()
             }
@@ -295,7 +298,11 @@ class GpuWallpaperRenderer(
 
         val pageIndex = prewarmPageIndices.getOrNull(prewarmPageCursor)
         if (pageIndex != null) {
-            prewarmConfiguredPage(pending.request, pageIndex)
+            try {
+                prewarmConfiguredPage(pending.request, pageIndex)
+            } catch (error: Throwable) {
+                Log.e(TAG, "Failed to prewarm page $pageIndex", error)
+            }
             prewarmPageCursor++
         }
         if (prewarmPageCursor < prewarmPageIndices.size) {
@@ -437,7 +444,7 @@ class GpuWallpaperRenderer(
         whiteTexture = createSolidTexture()
         val sizes = IntArray(1)
         GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, sizes, 0)
-        maxTextureSize = sizes[0]
+        maxTextureSize = sizes[0].coerceAtLeast(1)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
