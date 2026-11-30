@@ -28,7 +28,7 @@ object PresetDataMigration {
                 cropFillMode = fillMode,
                 blurAmount = legacy.optDouble("blurAmount", 0.65).toFloat().coerceIn(0f, 1f),
                 blurStyle = if (fillMode == CropFillMode.GLASS) {
-                    BlurStyle.WIN7_AERO
+                    BlurStyle.FROSTED_GLASS
                 } else {
                     BlurStyle.SMOOTH_GAUSSIAN
                 },
