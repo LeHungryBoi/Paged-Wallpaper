@@ -11,8 +11,8 @@ import kotlin.math.roundToInt
  * irregular micro-bumps instead of a flat layer of random pixel grain.
  */
 object FrostedGlassProcessor {
-    private const val REFRACTION_STRENGTH = 130f
-    private const val MICRO_GRAIN_STRENGTH = 12f
+    private const val REFRACTION_STRENGTH = 38f
+    private const val MICRO_GRAIN_STRENGTH = 20f
     private val heightFieldLock = Any()
     private var cachedWidth = 0
     private var cachedHeight = 0
@@ -66,11 +66,26 @@ object FrostedGlassProcessor {
         }
 
     private fun createHeightField(width: Int, height: Int): FloatArray {
-        val fine = createValueNoise(width, height, cellSize = 2, seed = 12345L)
-        val medium = createValueNoise(width, height, cellSize = 5, seed = 23456L)
-        val broad = createValueNoise(width, height, cellSize = 13, seed = 34567L)
+        // Keep the correlated, rounded surface from the refined version, but move all
+        // feature sizes down: the old 5px/13px layers read as ridges at wallpaper scale.
+        val fine = createValueNoise(width, height, cellSize = 1, seed = 12345L)
+        val medium = createValueNoise(width, height, cellSize = 2, seed = 23456L)
+        val broad = createValueNoise(width, height, cellSize = 4, seed = 34567L)
+
+        // Bring back a restrained amount of the original high-frequency random grain.
+        // It breaks up the smooth value-noise look without turning the surface into film grain.
+        val originalFineGrain = FloatArray(width * height)
+        var seed = 0x5DEECE66DL
+        for (index in originalFineGrain.indices) {
+            seed = (seed * 0x5DEECE66DL + 0xBL) and ((1L shl 48) - 1L)
+            originalFineGrain[index] = ((seed ushr 16) and 0xFFL).toFloat() / 255f
+        }
+
         return FloatArray(width * height) { index ->
-            fine[index] * 0.50f + medium[index] * 0.34f + broad[index] * 0.16f
+            fine[index] * 0.43f +
+                medium[index] * 0.27f +
+                broad[index] * 0.12f +
+                originalFineGrain[index] * 0.18f
         }
     }
 
