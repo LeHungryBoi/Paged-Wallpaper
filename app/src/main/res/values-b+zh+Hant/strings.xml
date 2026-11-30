@@ -330,6 +330,8 @@
     <string name="crop_blur_gaussian_desc">純淨順滑的大半徑光學模糊，保留自然色彩</string>
     <string name="crop_blur_win7">Win7 毛玻璃</string>
     <string name="crop_blur_win7_desc">經典半透明玻璃，帶有斜向高光反射與冰透質感</string>
+    <string name="crop_blur_frosted">毛玻璃</string>
+    <string name="crop_blur_frosted_desc">以不規則微觀起伏扭曲並散射背景，呈現真實磨砂玻璃質感</string>
     <string name="crop_blur_acrylic">壓克力</string>
     <string name="crop_blur_acrylic_desc">細膩微粒噪點與柔光遮罩構成的現代磨砂材質</string>
     <string name="crop_blur_smoked">煙燻玻璃</string>
