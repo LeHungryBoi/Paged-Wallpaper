@@ -330,6 +330,8 @@
     <string name="crop_blur_gaussian_desc">Pure, silky large-radius optical blur with natural color fidelity</string>
     <string name="crop_blur_win7">Win7 Aero</string>
     <string name="crop_blur_win7_desc">Classic translucent glass with diagonal specular reflections and icy sheen</string>
+    <string name="crop_blur_frosted">Frosted</string>
+    <string name="crop_blur_frosted_desc">Irregular micro-roughness bends and scatters the blurred background like etched glass</string>
     <string name="crop_blur_acrylic">Acrylic</string>
     <string name="crop_blur_acrylic_desc">Vibrant frosted material with subtle micro-grain noise and soft veil</string>
     <string name="crop_blur_smoked">Smoked glass</string>
