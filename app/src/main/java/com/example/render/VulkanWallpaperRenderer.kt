@@ -51,6 +51,9 @@ internal class VulkanWallpaperRenderer(
     private var lastNativeTraceRevision = 0L
     private var nativeTraceDrainScheduled = false
     private var scheduledPrewarmKey: String? = null
+    private var prewarmPageIndices: List<Int> = emptyList()
+    private var prewarmPageCursor = 0
+    private var prewarmStartedAtNanos = 0L
 
     private val drawSink = object : VulkanDrawSink {
         override val maxTextureSize: Int
@@ -166,6 +169,8 @@ internal class VulkanWallpaperRenderer(
     override fun onSurfaceDestroyed() {
         windowSurface = null
         scheduledPrewarmKey = null
+        prewarmPageIndices = emptyList()
+        prewarmPageCursor = 0
         synchronized(frameLock) { pendingFrame = null }
         renderHandler.post {
             boundSurface = null
@@ -358,6 +363,9 @@ internal class VulkanWallpaperRenderer(
         ).joinToString(":")
         if (scheduledPrewarmKey == key) return
         scheduledPrewarmKey = key
+        prewarmPageIndices = frame.state.pages.map { it.pageIndex }.distinct().sorted()
+        prewarmPageCursor = 0
+        prewarmStartedAtNanos = System.nanoTime()
         renderHandler.postDelayed(
             { runPageTexturePrewarm(pending, key) },
             PAGE_TEXTURE_PREWARM_DELAY_MS
@@ -366,7 +374,6 @@ internal class VulkanWallpaperRenderer(
 
     private fun runPageTexturePrewarm(pending: PendingFrame, key: String) {
         if (released || scheduledPrewarmKey != key || nativeHandle == 0L) return
-        val frame = pending.request
         val hasPendingFrame = synchronized(frameLock) { pendingFrame != null }
         if (hasPendingFrame) {
             renderHandler.postDelayed(
@@ -376,12 +383,23 @@ internal class VulkanWallpaperRenderer(
             return
         }
 
-        val startedAt = System.nanoTime()
-        composer.prewarmConfiguredPages(frame)
-        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000.0
+        val pageIndex = prewarmPageIndices.getOrNull(prewarmPageCursor)
+        if (pageIndex != null) {
+            composer.prewarmConfiguredPage(pending.request, pageIndex)
+            prewarmPageCursor++
+        }
+        if (prewarmPageCursor < prewarmPageIndices.size) {
+            // Yield between pages so real-time rendering can take priority.
+            renderHandler.postDelayed(
+                { runPageTexturePrewarm(pending, key) },
+                PAGE_TEXTURE_PREWARM_STEP_DELAY_MS
+            )
+            return
+        }
+
+        val elapsedMs = (System.nanoTime() - prewarmStartedAtNanos) / 1_000_000.0
         Log.i(TAG, "Page texture prewarm completed in %.2f ms".format(elapsedMs))
-        // Queue one inexpensive frame so nativeBeginFrame submits the staged
-        // texture uploads before the user reaches a page for the first time.
+        // Queue one inexpensive frame so nativeBeginFrame submits all staged image uploads.
         mainHandler.post {
             if (!released && windowSurface?.isValid == true) pending.onRetryNeeded()
         }
@@ -421,7 +439,7 @@ internal class VulkanWallpaperRenderer(
             if (handle == 0L) return false
             nativeHandle = handle
             lastNativeTraceRevision = 0L
-            maxTextureSize = VulkanNativeBridge.nativeGetMaxTextureSize(handle).coerceAtLeast(2048)
+            maxTextureSize = VulkanNativeBridge.nativeGetMaxTextureSize(handle).coerceAtLeast(1)
             whiteTextureId = VulkanNativeBridge.nativeGetWhiteTextureId(handle)
         }
         if (surface !== boundSurface || boundWidth != width || boundHeight != height) {
@@ -459,6 +477,7 @@ internal class VulkanWallpaperRenderer(
         private const val TRACE_DRAIN_DELAY_MS = 64L
         private const val PAGE_TEXTURE_PREWARM_DELAY_MS = 500L
         private const val PAGE_TEXTURE_PREWARM_RETRY_MS = 120L
+        private const val PAGE_TEXTURE_PREWARM_STEP_DELAY_MS = 16L
         private const val TRACE_FIELDS_PER_SAMPLE = 18
         private const val ASSET_RETRY_DELAY_MS = 110L
         private const val TRANSIENT_RETRY_DELAY_MS = 16L
