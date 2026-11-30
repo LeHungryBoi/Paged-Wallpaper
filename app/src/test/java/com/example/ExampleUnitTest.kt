@@ -1102,7 +1102,7 @@ class ExampleUnitTest {
                 .put("cropFillMode", "GLASS")
         )
         assertEquals(CropFillMode.GLASS, legacyGlass.cropFillMode)
-        assertEquals(BlurStyle.WIN7_AERO, legacyGlass.blurStyle)
+        assertEquals(BlurStyle.FROSTED_GLASS, legacyGlass.blurStyle)
         assertEquals(BlurTintMode.NONE, legacyGlass.blurTintMode)
     }
 
@@ -1127,7 +1127,7 @@ class ExampleUnitTest {
         assertTrue(centerLum > rightLum)
         assertTrue(centerLum in 40..215)
 
-        // Verify all 6 BlurStyles, Solid tint, and all 4 Rainbow styles render cleanly at target dimensions
+        // Verify all 8 BlurStyles, Solid tint, and all 4 Rainbow styles render cleanly at target dimensions
         BlurStyle.values().forEach { style ->
             val tinted = ImageProcessingUtils.renderBackdropPreviewBitmap(
                 srcBmp = blurCheck,
@@ -1144,6 +1144,30 @@ class ExampleUnitTest {
             assertEquals(160, tinted.height)
             tinted.recycle()
         }
+
+        val flatBackdrop = Bitmap.createBitmap(96, 144, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(112, 126, 140))
+        }
+        val frostedFlat = ImageProcessingUtils.renderBackdropPreviewBitmap(
+            srcBmp = flatBackdrop,
+            targetWidth = 96,
+            targetHeight = 144,
+            blurAmount = 0f,
+            blurStyle = BlurStyle.FROSTED_GLASS,
+            blurTintMode = BlurTintMode.NONE,
+            blurTintColor = Color.WHITE,
+            blurTintIntensity = 0f,
+            blurRainbowStyle = BlurRainbowStyle.DIAGONAL_PRISM
+        )
+        val frostedPixels = IntArray(frostedFlat.width * frostedFlat.height)
+        frostedFlat.getPixels(frostedPixels, 0, frostedFlat.width, 0, 0, frostedFlat.width, frostedFlat.height)
+        val frostedLuma = frostedPixels.map { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
+        assertTrue(
+            "Frosted glass must add visible microtexture to a flat backdrop",
+            frostedLuma.maxOrNull()!! - frostedLuma.minOrNull()!! >= 8
+        )
+        frostedFlat.recycle()
+        flatBackdrop.recycle()
 
         BlurRainbowStyle.values().forEach { rainbowStyle ->
             val rainbow = ImageProcessingUtils.renderBackdropPreviewBitmap(
