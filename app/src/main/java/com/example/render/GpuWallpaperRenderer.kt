@@ -21,6 +21,7 @@ import android.util.Log
 import android.view.Surface
 import com.example.data.model.PageItem
 import com.example.data.repository.WallpaperRepository
+import com.example.diagnostics.WallpaperDiagnosticsRecorder
 import com.example.transition.TransitionRegistry
 import com.example.util.ImageProcessingUtils
 import java.nio.ByteBuffer
@@ -116,6 +117,10 @@ class GpuWallpaperRenderer(
     private var signalCardWidthPx = 0
     private var signalCardHeightPx = 0
     private var maxTextureSize = 0
+    private var scheduledPrewarmKey: String? = null
+    private var prewarmPageIndices: List<Int> = emptyList()
+    private var prewarmPageCursor = 0
+    private var prewarmStartedAtNanos = 0L
     private var motionBlurTexture = 0
     private var motionBlurFramebuffer = 0
     private var motionBlurWidth = 0
@@ -167,6 +172,9 @@ class GpuWallpaperRenderer(
 
     override fun onSurfaceDestroyed() {
         windowSurface = null
+        scheduledPrewarmKey = null
+        prewarmPageIndices = emptyList()
+        prewarmPageCursor = 0
         synchronized(frameLock) { pendingFrame = null }
         renderHandler.post { detachWindowSurface() }
     }
@@ -221,6 +229,7 @@ class GpuWallpaperRenderer(
                 throw IllegalStateException("eglSwapBuffers failed: 0x${EGL14.eglGetError().toString(16)}")
             }
             consecutiveGlFailures = 0
+            schedulePageTexturePrewarm(frame)
             val needsAssetRetry = missingConfiguredTextureInFrame
             mainHandler.post {
                 if (!released) frame.onSubmitted(frame.request)
@@ -247,6 +256,74 @@ class GpuWallpaperRenderer(
                         frame.onRetryNeeded()
                     }
                 }, TRANSIENT_RETRY_DELAY_MS)
+            }
+        }
+    }
+
+    private fun schedulePageTexturePrewarm(pending: PendingFrame) {
+        val frame = pending.request
+        val key = listOf(
+            frame.width,
+            frame.height,
+            repository.bitmapGeneration,
+            repository.darkenedBitmapGeneration,
+            frame.state.pages.hashCode(),
+            frame.state.transitions.hashCode(),
+            frame.state.darken.hashCode()
+        ).joinToString(":")
+        if (scheduledPrewarmKey == key) return
+        scheduledPrewarmKey = key
+        prewarmPageIndices = frame.state.pages.map { it.pageIndex }.distinct().sorted()
+        prewarmPageCursor = 0
+        prewarmStartedAtNanos = System.nanoTime()
+        renderHandler.postDelayed(
+            { runPageTexturePrewarm(pending, key) },
+            PAGE_TEXTURE_PREWARM_DELAY_MS
+        )
+    }
+
+    private fun runPageTexturePrewarm(pending: PendingFrame, key: String) {
+        if (released || scheduledPrewarmKey != key || eglContext == null) return
+        val hasPendingFrame = synchronized(frameLock) { pendingFrame != null }
+        if (hasPendingFrame) {
+            renderHandler.postDelayed(
+                { runPageTexturePrewarm(pending, key) },
+                PAGE_TEXTURE_PREWARM_RETRY_MS
+            )
+            return
+        }
+
+        val pageIndex = prewarmPageIndices.getOrNull(prewarmPageCursor)
+        if (pageIndex != null) {
+            prewarmConfiguredPage(pending.request, pageIndex)
+            prewarmPageCursor++
+        }
+        if (prewarmPageCursor < prewarmPageIndices.size) {
+            // Yield between pages so a newly requested wallpaper frame can take priority.
+            renderHandler.postDelayed(
+                { runPageTexturePrewarm(pending, key) },
+                PAGE_TEXTURE_PREWARM_STEP_DELAY_MS
+            )
+            return
+        }
+
+        val elapsedMs = (System.nanoTime() - prewarmStartedAtNanos) / 1_000_000.0
+        Log.i(TAG, "Page texture prewarm completed in %.2f ms".format(elapsedMs))
+        mainHandler.post {
+            if (!released && windowSurface?.isValid == true) pending.onRetryNeeded()
+        }
+    }
+
+    private fun prewarmConfiguredPage(frame: GpuFrameRequest, pageIndex: Int) {
+        val page = frame.state.pages.find { it.pageIndex == pageIndex } ?: return
+        if (page.isBlank || (page.originalId == null && page.croppedFileName == null)) return
+
+        val prewarmDarkened = frame.state.darken.isEnabled &&
+            repository.shouldDarkenPage(page, frame.state.darken)
+        for (usesParallax in listOf(false, true)) {
+            getPageTexture(frame, pageIndex, usesParallax, darkened = false, isPrewarm = true)
+            if (prewarmDarkened) {
+                getPageTexture(frame, pageIndex, usesParallax, darkened = true, isPrewarm = true)
             }
         }
     }
@@ -887,12 +964,27 @@ class GpuWallpaperRenderer(
         frame: GpuFrameRequest,
         pageIndex: Int,
         usesParallax: Boolean,
-        darkened: Boolean
+        darkened: Boolean,
+        isPrewarm: Boolean = false
     ): PageTexture? {
-        val slot = AssetSlot(pageIndex, usesParallax, darkened)
         val page = frame.state.pages.find { it.pageIndex == pageIndex }
         val isIntentionallyBlank = page == null || page.isBlank ||
             (page.originalId == null && page.croppedFileName == null)
+
+        val bitmapLookupStartedAt = System.nanoTime()
+        // Share the full Parallax image across transition modes when it fits in one texture.
+        // If either dimension exceeds the device limit, keep the legacy split cache entries.
+        val parallaxCandidate = repository.getParallaxBitmap(
+            pageIndex, frame.width, frame.height, darkened = darkened
+        )
+        val candidateBitmap = parallaxCandidate?.bitmap?.takeUnless { it.isRecycled }
+        val sharedImage = candidateBitmap != null && PageTextureSizing.canUseSharedTexture(
+            candidateBitmap.width,
+            candidateBitmap.height,
+            maxTextureSize
+        )
+        val resolvedUsesParallax = sharedImage || usesParallax
+        val slot = AssetSlot(pageIndex, resolvedUsesParallax, darkened)
         val key = AssetKey(
             generation = repository.bitmapGeneration,
             darkenedGeneration = if (darkened) repository.darkenedBitmapGeneration else 0L,
@@ -900,10 +992,11 @@ class GpuWallpaperRenderer(
             pageIndex = pageIndex,
             width = frame.width,
             height = frame.height,
-            usesParallax = usesParallax,
+            usesParallax = resolvedUsesParallax,
             darkened = darkened
         )
         pageTextures[slot]?.let { if (it.key == key) return it }
+
         val now = System.nanoTime()
         missingAssets[slot]?.let {
             if (it.key == key && now < it.retryAfterNanos) {
@@ -912,13 +1005,14 @@ class GpuWallpaperRenderer(
             }
         }
 
-        val parallax = if (usesParallax) {
-            repository.getParallaxBitmap(pageIndex, frame.width, frame.height, darkened = darkened)
+        val parallax = if (sharedImage || usesParallax) {
+            parallaxCandidate
         } else {
             repository.getCroppedBitmap(pageIndex, frame.width, frame.height, darkened = darkened)?.let {
                 WallpaperRepository.ParallaxBitmap(it, 0, 0)
             }
         }
+        val bitmapLookupNs = System.nanoTime() - bitmapLookupStartedAt
         val bitmap = parallax?.bitmap
         if (bitmap == null || bitmap.isRecycled) {
             val retryDelayNanos = if (isIntentionallyBlank) {
@@ -930,15 +1024,35 @@ class GpuWallpaperRenderer(
             missingAssets[slot] = MissingAsset(key, now + retryDelayNanos)
             return null
         }
+
+        val primaryUploadStartedAt = System.nanoTime()
         val textureId = uploadBitmap(bitmap)
+        val primaryUploadNs = System.nanoTime() - primaryUploadStartedAt
+        if (textureId == 0) {
+            WallpaperDiagnosticsRecorder.recordTexturePreparation(
+                pageIndex, resolvedUsesParallax, darkened, isPrewarm,
+                bitmapLookupNs, primaryUploadNs, 0L, 0L
+            )
+            missingConfiguredTextureInFrame = true
+            missingAssets[slot] = MissingAsset(key, now + TRANSIENT_ASSET_RETRY_NANOS)
+            return null
+        }
         var blurredTextureId = 0
-        return try {
+        try {
+            val blurCreationStartedAt = System.nanoTime()
             val blurred = ImageProcessingUtils.createSmoothBlurredCopy(bitmap)
+            val blurCreationNs = System.nanoTime() - blurCreationStartedAt
+            val blurUploadStartedAt = System.nanoTime()
             try {
                 blurredTextureId = uploadBitmap(blurred)
             } finally {
                 blurred.recycle()
             }
+            val blurUploadNs = System.nanoTime() - blurUploadStartedAt
+            WallpaperDiagnosticsRecorder.recordTexturePreparation(
+                pageIndex, resolvedUsesParallax, darkened, isPrewarm,
+                bitmapLookupNs, primaryUploadNs, blurCreationNs, blurUploadNs
+            )
             val texture = PageTexture(
                 key = key,
                 textureId = textureId,
@@ -1069,34 +1183,8 @@ class GpuWallpaperRenderer(
         alpha: Float
     ) {
         val page = pageTex.primary ?: return
-        val darkTextureId = pageTex.darkBlendTarget?.textureId ?: 0
-        val darkBlurredTextureId = pageTex.darkBlendTarget?.blurredTextureId ?: 0
-        drawTextureModel(
-            textureId = page.textureId,
-            left = left.toFloat(),
-            top = 0f,
-            width = frame.width.toFloat(),
-            height = frame.height.toFloat(),
-            alpha = alpha,
-            darkTextureId = darkTextureId,
-            darkMix = pageTex.darkMix
-        )
-        if (frame.entryBlurMix > 0.004f && page.blurredTextureId != 0) {
-            val mix = (frame.entryBlurMix * alpha).coerceIn(0f, 1f)
-            drawTextureModel(
-                textureId = page.blurredTextureId,
-                left = left.toFloat(),
-                top = 0f,
-                width = frame.width.toFloat(),
-                height = frame.height.toFloat(),
-                alpha = mix,
-                red = mix,
-                green = mix,
-                blue = mix,
-                darkTextureId = darkBlurredTextureId,
-                darkMix = pageTex.darkMix
-            )
-        }
+        // Keep the static viewport centered inside a shared texture with extra Parallax reach.
+        drawPage(pageTex, left, page.leftTravelPx.toFloat(), frame, alpha)
     }
 
     private fun drawTexture(
@@ -1674,6 +1762,9 @@ class GpuWallpaperRenderer(
         private const val MAX_CONSECUTIVE_GL_FAILURES = 3
         private const val ASSET_RETRY_DELAY_MS = 110L
         private const val TRANSIENT_RETRY_DELAY_MS = 16L
+        private const val PAGE_TEXTURE_PREWARM_DELAY_MS = 500L
+        private const val PAGE_TEXTURE_PREWARM_RETRY_MS = 120L
+        private const val PAGE_TEXTURE_PREWARM_STEP_DELAY_MS = 16L
         private const val TRANSIENT_ASSET_RETRY_NANOS = 100_000_000L
         private const val BLANK_ASSET_RETRY_NANOS = 2_000_000_000L
         private const val TEXTURE_VERTEX_SHADER = """
