@@ -1034,6 +1034,7 @@ fun MediaEditorScreen(
                                         cropFillMode = mode
                                         if (mode == CropFillMode.BLUR &&
                                             (blurStyle == BlurStyle.WIN7_AERO ||
+                                                blurStyle == BlurStyle.FROSTED_GLASS ||
                                                 blurStyle == BlurStyle.MODERN_ACRYLIC ||
                                                 blurStyle == BlurStyle.SMOKED_GLASS)
                                         ) {
@@ -1041,7 +1042,7 @@ fun MediaEditorScreen(
                                         } else if (mode == CropFillMode.GLASS &&
                                             blurStyle == BlurStyle.SMOOTH_GAUSSIAN
                                         ) {
-                                            blurStyle = BlurStyle.WIN7_AERO
+                                            blurStyle = BlurStyle.FROSTED_GLASS
                                         }
                                     },
                                     label = { Text(stringResource(cropFillModeLabelRes(mode)), style = MaterialTheme.typography.labelSmall) },
@@ -1100,6 +1101,7 @@ fun MediaEditorScreen(
                                                 blurStyle = style
                                                 cropFillMode = if (
                                                     style == BlurStyle.WIN7_AERO ||
+                                                    style == BlurStyle.FROSTED_GLASS ||
                                                     style == BlurStyle.MODERN_ACRYLIC ||
                                                     style == BlurStyle.SMOKED_GLASS ||
                                                     style == BlurStyle.PRISM_REFRACTION
@@ -1809,7 +1811,8 @@ private val TEXTURE_TINT_SWATCH_COLORS = listOf(
 private fun blurStyleIcon(style: BlurStyle): ImageVector = when (style) {
     BlurStyle.SMOOTH_GAUSSIAN -> Icons.Default.BlurOn
     BlurStyle.WIN7_AERO -> Icons.Default.AutoAwesome
-    BlurStyle.MODERN_ACRYLIC -> Icons.Default.Grain
+    BlurStyle.FROSTED_GLASS -> Icons.Default.Grain
+    BlurStyle.MODERN_ACRYLIC -> Icons.Default.AutoAwesome
     BlurStyle.SMOKED_GLASS -> Icons.Default.BlurOn
     BlurStyle.SILKY_VIGNETTE -> Icons.Default.Vignette
     BlurStyle.BOKEH_BLOOM -> Icons.Default.LensBlur
