@@ -71,6 +71,7 @@ fun cropFillModeLabelRes(mode: CropFillMode): Int = when (mode) {
 fun blurStyleShortLabelRes(style: BlurStyle): Int = when (style) {
     BlurStyle.SMOOTH_GAUSSIAN -> R.string.crop_blur_gaussian
     BlurStyle.WIN7_AERO -> R.string.crop_blur_win7
+    BlurStyle.FROSTED_GLASS -> R.string.crop_blur_frosted
     BlurStyle.MODERN_ACRYLIC -> R.string.crop_blur_acrylic
     BlurStyle.SMOKED_GLASS -> R.string.crop_blur_smoked
     BlurStyle.SILKY_VIGNETTE -> R.string.crop_blur_vignette
@@ -82,6 +83,7 @@ fun blurStyleShortLabelRes(style: BlurStyle): Int = when (style) {
 fun blurStyleDescRes(style: BlurStyle): Int = when (style) {
     BlurStyle.SMOOTH_GAUSSIAN -> R.string.crop_blur_gaussian_desc
     BlurStyle.WIN7_AERO -> R.string.crop_blur_win7_desc
+    BlurStyle.FROSTED_GLASS -> R.string.crop_blur_frosted_desc
     BlurStyle.MODERN_ACRYLIC -> R.string.crop_blur_acrylic_desc
     BlurStyle.SMOKED_GLASS -> R.string.crop_blur_smoked_desc
     BlurStyle.SILKY_VIGNETTE -> R.string.crop_blur_vignette_desc
