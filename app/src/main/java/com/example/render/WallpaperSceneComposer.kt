@@ -77,7 +77,8 @@ internal class WallpaperSceneComposer(
         val originalWidth: Int,
         val originalHeight: Int,
         val leftTravelPx: Int,
-        val rightTravelPx: Int
+        val rightTravelPx: Int,
+        val sharedImage: Boolean
     )
 
     private data class PageRenderTextures(
@@ -266,42 +267,23 @@ internal class WallpaperSceneComposer(
     }
 
     /**
-     * Loads every configured page texture into the renderer cache while the wallpaper is idle.
-     * Both sides of each boundary use the transition's required asset mode; edge pages also
-     * retain the parallax variant for overscroll. The cache owns the resulting GPU textures
-     * until dimensions or bitmap generations change.
+     * Prepares every texture variant for one configured page. The renderer schedules pages
+     * individually so a user frame can take priority between pages instead of waiting for the
+     * entire wallpaper library to be uploaded in one uninterrupted batch.
+     *
+     * Both display modes are requested deliberately: they share one texture when the complete
+     * parallax image fits the device limit, and remain separate when it does not.
      */
-    fun prewarmConfiguredPages(frame: GpuFrameRequest) {
-        val pageIndices = frame.state.pages.map { it.pageIndex }.distinct()
-        if (pageIndices.isEmpty()) return
+    fun prewarmConfiguredPage(frame: GpuFrameRequest, pageIndex: Int) {
+        val page = frame.state.pages.find { it.pageIndex == pageIndex } ?: return
+        if (page.isBlank || (page.originalId == null && page.croppedFileName == null)) return
 
-        val modesByPage = mutableMapOf<Int, MutableSet<Boolean>>()
-        fun addMode(pageIndex: Int, usesParallax: Boolean) {
-            modesByPage.getOrPut(pageIndex) { mutableSetOf() }.add(usesParallax)
-        }
-
-        val lastPageIndex = frame.state.calibration.pageCount.coerceAtLeast(1) - 1
-        addMode(0, true)
-        addMode(lastPageIndex, true)
-
-        for (boundaryIndex in 0 until lastPageIndex) {
-            val setting = frame.state.transitions.getOrNull(boundaryIndex)
-            for (swipeForward in listOf(true, false)) {
-                val transitionId = setting?.transitionId(swipeForward) ?: frame.state.transitionType
-                val usesParallax = TransitionRegistry.get(transitionId).supportsParallax
-                addMode(boundaryIndex, usesParallax)
-                addMode(boundaryIndex + 1, usesParallax)
-            }
-        }
-
-        pageIndices.forEach { pageIndex ->
-            val page = frame.state.pages.find { it.pageIndex == pageIndex }
-            val modes = modesByPage[pageIndex] ?: setOf(false)
-            modes.forEach { usesParallax ->
-                getPageTexture(frame, pageIndex, usesParallax, darkened = false, isPrewarm = true)
-                if (frame.state.darken.isEnabled && repository.shouldDarkenPage(page, frame.state.darken)) {
-                    getPageTexture(frame, pageIndex, usesParallax, darkened = true, isPrewarm = true)
-                }
+        val prewarmDarkened = frame.state.darken.isEnabled &&
+            repository.shouldDarkenPage(page, frame.state.darken)
+        for (usesParallax in listOf(false, true)) {
+            getPageTexture(frame, pageIndex, usesParallax, darkened = false, isPrewarm = true)
+            if (prewarmDarkened) {
+                getPageTexture(frame, pageIndex, usesParallax, darkened = true, isPrewarm = true)
             }
         }
     }
@@ -346,10 +328,25 @@ internal class WallpaperSceneComposer(
         darkened: Boolean,
         isPrewarm: Boolean = false
     ): PageTexture? {
-        val slot = AssetSlot(pageIndex, usesParallax, darkened)
         val page = frame.state.pages.find { it.pageIndex == pageIndex }
         val isIntentionallyBlank = page == null || page.isBlank ||
             (page.originalId == null && page.croppedFileName == null)
+
+        val bitmapLookupStartedAt = System.nanoTime()
+        // Always resolve the complete Parallax image first. If it fits in one GPU texture,
+        // ordinary transitions can sample its center and Parallax transitions can move its UV
+        // window. Oversized pages retain the legacy separate normal/Parallax texture slots.
+        val parallaxCandidate = repository.getParallaxBitmap(
+            pageIndex, frame.width, frame.height, darkened = darkened
+        )
+        val candidateBitmap = parallaxCandidate?.bitmap?.takeUnless { it.isRecycled }
+        val sharedImage = candidateBitmap != null && PageTextureSizing.canUseSharedTexture(
+            candidateBitmap.width,
+            candidateBitmap.height,
+            sink.maxTextureSize
+        )
+        val resolvedUsesParallax = sharedImage || usesParallax
+        val slot = AssetSlot(pageIndex, resolvedUsesParallax, darkened)
         val key = AssetKey(
             generation = repository.bitmapGeneration,
             darkenedGeneration = if (darkened) repository.darkenedBitmapGeneration else 0L,
@@ -357,10 +354,11 @@ internal class WallpaperSceneComposer(
             pageIndex = pageIndex,
             width = frame.width,
             height = frame.height,
-            usesParallax = usesParallax,
+            usesParallax = resolvedUsesParallax,
             darkened = darkened
         )
         pageTextures[slot]?.let { if (it.key == key) return it }
+
         val now = System.nanoTime()
         missingAssets[slot]?.let {
             if (it.key == key && now < it.retryAfterNanos) {
@@ -368,9 +366,9 @@ internal class WallpaperSceneComposer(
                 return null
             }
         }
-        val bitmapLookupStartedAt = System.nanoTime()
-        val parallax = if (usesParallax) {
-            repository.getParallaxBitmap(pageIndex, frame.width, frame.height, darkened = darkened)
+
+        val parallax = if (sharedImage || usesParallax) {
+            parallaxCandidate
         } else {
             repository.getCroppedBitmap(pageIndex, frame.width, frame.height, darkened = darkened)?.let {
                 WallpaperRepository.ParallaxBitmap(it, 0, 0)
@@ -392,7 +390,7 @@ internal class WallpaperSceneComposer(
         val primaryUploadNs = System.nanoTime() - primaryUploadStartedAt
         if (textureId == 0) {
             WallpaperDiagnosticsRecorder.recordTexturePreparation(
-                pageIndex, usesParallax, darkened, isPrewarm,
+                pageIndex, resolvedUsesParallax, darkened, isPrewarm,
                 bitmapLookupNs, primaryUploadNs, 0L, 0L
             )
             missingConfiguredTextureInFrame = true
@@ -411,7 +409,7 @@ internal class WallpaperSceneComposer(
         }
         val blurUploadNs = System.nanoTime() - blurUploadStartedAt
         WallpaperDiagnosticsRecorder.recordTexturePreparation(
-            pageIndex, usesParallax, darkened, isPrewarm,
+            pageIndex, resolvedUsesParallax, darkened, isPrewarm,
             bitmapLookupNs, primaryUploadNs, blurCreationNs, blurUploadNs
         )
         val texture = PageTexture(
@@ -421,7 +419,8 @@ internal class WallpaperSceneComposer(
             originalWidth = bitmap.width,
             originalHeight = bitmap.height,
             leftTravelPx = parallax.leftTravelPx,
-            rightTravelPx = parallax.rightTravelPx
+            rightTravelPx = parallax.rightTravelPx,
+            sharedImage = sharedImage
         )
         val prev = pageTextures.put(slot, texture)
         if (prev != null) {
@@ -433,7 +432,7 @@ internal class WallpaperSceneComposer(
     }
 
     private fun uploadScaledBitmap(source: Bitmap): Int {
-        val maxSize = sink.maxTextureSize.coerceAtLeast(2048)
+        val maxSize = sink.maxTextureSize.coerceAtLeast(1)
         var bitmap = source
         if (bitmap.width > maxSize || bitmap.height > maxSize) {
             val scale = minOf(maxSize.toFloat() / bitmap.width, maxSize.toFloat() / bitmap.height)
@@ -745,20 +744,9 @@ internal class WallpaperSceneComposer(
         alpha: Float
     ) {
         val page = pageTex.primary ?: return
-        val darkTextureId = pageTex.darkBlendTarget?.textureId ?: 0
-        val darkBlurredTextureId = pageTex.darkBlendTarget?.blurredTextureId ?: 0
-        drawTextureModel(
-            page.textureId, left.toFloat(), 0f, frame.width.toFloat(), frame.height.toFloat(),
-            alpha, darkTextureId = darkTextureId, darkMix = pageTex.darkMix
-        )
-        if (frame.entryBlurMix > 0.004f && page.blurredTextureId != 0) {
-            val mix = (frame.entryBlurMix * alpha).coerceIn(0f, 1f)
-            drawTextureModel(
-                page.blurredTextureId, left.toFloat(), 0f, frame.width.toFloat(), frame.height.toFloat(),
-                mix, red = mix, green = mix, blue = mix,
-                darkTextureId = darkBlurredTextureId, darkMix = pageTex.darkMix
-            )
-        }
+        // A shared Parallax texture contains extra pixels on both sides. Full-page
+        // transitions must show its static center window rather than squeeze the whole image.
+        drawPage(pageTex, left, page.leftTravelPx.toFloat(), frame, alpha)
     }
 
     private fun drawScaledTexture(
