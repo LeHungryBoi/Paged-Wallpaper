@@ -61,7 +61,7 @@ object ImageProcessingUtils {
         panYNormalized: Float, // -1f to 1f
         scale: Float,          // 1f to 3f
         blurRadius: Int,       // 0..40+
-        blurStyle: BlurStyle = if (fitMode == CropFillMode.GLASS) BlurStyle.WIN7_AERO else BlurStyle.SMOOTH_GAUSSIAN,
+        blurStyle: BlurStyle = if (fitMode == CropFillMode.GLASS) BlurStyle.FROSTED_GLASS else BlurStyle.SMOOTH_GAUSSIAN,
         blurTintMode: BlurTintMode = BlurTintMode.NONE,
         blurTintColor: Int = PageItem.DEFAULT_BLUR_TINT_COLOR,
         blurTintIntensity: Float = 0.42f,
@@ -454,6 +454,7 @@ object ImageProcessingUtils {
         val workBmp = Bitmap.createBitmap(workW, workH, Bitmap.Config.ARGB_8888)
         var patternSourceBitmap: Bitmap? = null
         var bloomBmp: Bitmap? = null
+        var frostedBmp: Bitmap? = null
         try {
             val workCanvas = Canvas(workBmp)
             val samplePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -511,6 +512,22 @@ object ImageProcessingUtils {
                     canvas.drawRect(0f, 0f, wF, hF * 0.22f, Paint().apply { shader = topBevel })
                     val lowerShade = LinearGradient(0f, hF * 0.60f, 0f, hF, Color.TRANSPARENT, Color.argb(42, 8, 18, 34), Shader.TileMode.CLAMP)
                     canvas.drawRect(0f, hF * 0.60f, wF, hF, Paint().apply { shader = lowerShade })
+                }
+
+                BlurStyle.FROSTED_GLASS -> {
+                    // A rough micro-normal field bends the already blurred image. This is
+                    // materially different from decorative grain: background detail is
+                    // displaced first, then a light scattering veil is applied.
+                    val processedFrosted = FrostedGlassProcessor.createRefractedCopy(workBmp)
+                    frostedBmp = processedFrosted
+                    val frostedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                        colorFilter = ColorMatrixColorFilter(
+                            ColorMatrix().apply { setSaturation(0.96f) }
+                        )
+                    }
+                    canvas.drawBitmap(processedFrosted, null, fullDst, frostedPaint)
+                    canvas.drawColor(Color.argb(18, 245, 248, 252))
+                    canvas.drawColor(Color.argb(8, 18, 23, 29))
                 }
 
                 BlurStyle.SMOKED_GLASS -> {
@@ -679,6 +696,7 @@ object ImageProcessingUtils {
         } finally {
             patternSourceBitmap?.recycle()
             bloomBmp?.recycle()
+            frostedBmp?.recycle()
             workBmp.recycle()
         }
     }
