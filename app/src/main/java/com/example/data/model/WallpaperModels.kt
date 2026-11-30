@@ -102,6 +102,11 @@ enum class BlurStyle(
         "Win7 Aero",
         "Classic translucent glass with diagonal specular reflections and icy sheen"
     ),
+    FROSTED_GLASS(
+        "Frosted Glass",
+        "Frosted",
+        "Irregular micro-roughness bends and scatters the background like real etched glass"
+    ),
     MODERN_ACRYLIC(
         "Modern Acrylic",
         "Acrylic",
@@ -242,7 +247,7 @@ data class PageItem(
                 json.optString("cropFillMode", CropFillMode.BLUR.name)
             )
             val fallbackBlurStyle = if (fillMode == CropFillMode.GLASS) {
-                BlurStyle.WIN7_AERO
+                BlurStyle.FROSTED_GLASS
             } else {
                 BlurStyle.SMOOTH_GAUSSIAN
             }
