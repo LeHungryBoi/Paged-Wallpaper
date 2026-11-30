@@ -33,7 +33,7 @@ Multi-page live wallpaper Android application built with Kotlin, Jetpack Compose
     ├── service/                    # MultiPageWallpaperService, WallpaperColorHelper
     ├── render/                     # WallpaperRenderBackend, WallpaperRenderCoordinator,
     │                               # FramePacing, VulkanWallpaperRenderer, VulkanNativeBridge,
-    │                               # WallpaperSceneComposer, GpuWallpaperRenderer,
+    │                               # WallpaperSceneComposer, GpuWallpaperRenderer, PageTextureSizing,
     │                               # EntryLifecycleGuard, EntryTransitionController,
     │                               # EdgeOverScrollController, DarkenTransitionController,
     │                               # HorizontalMotionBlur, OffsetEasing, SwipeDirectionLock
