@@ -115,40 +115,43 @@ class FeedbackReworkTest {
     }
 
     @Test
-    fun wallpaperColorHelperNeverEmitsDarkTextHintOnAlreadyDarkOrDarkenedPages() {
+    fun wallpaperColorHelperUsesOnlySystemThemeForStatusBarText() {
         val brightBmp = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888).apply {
             Canvas(this).drawColor(Color.rgb(245, 248, 250))
         }
-        val alreadyDarkPage = PageItem(pageIndex = 1, isAlreadyDark = true)
-        val lightPage = PageItem(pageIndex = 0, isAlreadyDark = false)
+        val darkPage = PageItem(pageIndex = 1, isAlreadyDark = true)
+        val normalPage = PageItem(pageIndex = 0, isAlreadyDark = false)
 
-        val alreadyDarkDecision = WallpaperColorHelper.decideHints(
-            page = alreadyDarkPage,
-            isDarkened = false,
-            topBandLuminance = 0.96f,
-            overallLuminance = 0.96f
-        )
-        assertFalse(alreadyDarkDecision.allowDarkTextHint)
-        assertTrue(alreadyDarkDecision.suggestDarkThemeHint)
-
-        val darkenedDecision = WallpaperColorHelper.decideHints(
-            page = lightPage,
+        val lightModeHints = WallpaperColorHelper.decideHints(
+            page = darkPage,
             isDarkened = true,
-            topBandLuminance = 0.96f,
-            overallLuminance = 0.96f
+            topBandLuminance = 0.02f,
+            overallLuminance = 0.02f,
+            isSystemDarkMode = false
         )
-        assertFalse(darkenedDecision.allowDarkTextHint)
-        assertTrue(darkenedDecision.suggestDarkThemeHint)
+        assertTrue(lightModeHints.allowDarkTextHint)
+        assertFalse(lightModeHints.suggestDarkThemeHint)
 
-        val colors = WallpaperColorHelper.computeWallpaperColors(
-            bitmap = brightBmp,
-            page = alreadyDarkPage,
-            isDarkened = false
+        val darkModeHints = WallpaperColorHelper.decideHints(
+            page = normalPage,
+            isDarkened = false,
+            topBandLuminance = 0.98f,
+            overallLuminance = 0.98f,
+            isSystemDarkMode = true
         )
-        assertTrue(colors.primaryColor.luminance() <= 0.35f)
+        assertFalse(darkModeHints.allowDarkTextHint)
+        assertTrue(darkModeHints.suggestDarkThemeHint)
+
+        val lightColors = WallpaperColorHelper.computeWallpaperColors(
+            bitmap = brightBmp,
+            page = darkPage,
+            isDarkened = true,
+            isSystemDarkMode = false
+        )
+        assertTrue(lightColors.primaryColor.luminance() >= 0.75f)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            assertEquals(0, colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT)
-            assertNotEquals(0, colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_THEME)
+            assertNotEquals(0, lightColors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT)
+            assertEquals(0, lightColors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_THEME)
         }
 
         val calibration = CalibrationConfig(
@@ -164,7 +167,7 @@ class FeedbackReworkTest {
     }
 
     @Test
-    fun wallpaperColorHelperKeepsFixedColorsAndKeyAcrossPagesInDarkMode() {
+    fun wallpaperColorHelperKeepsColorsAndNotificationKeyFixedAcrossPagesInBothModes() {
         val brightBmp = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888).apply {
             Canvas(this).drawColor(Color.rgb(250, 250, 252))
         }
@@ -174,74 +177,60 @@ class FeedbackReworkTest {
         val lightPage = PageItem(pageIndex = 0, isAlreadyDark = false)
         val darkPage = PageItem(pageIndex = 1, isAlreadyDark = true)
 
-        val darkModeHints = WallpaperColorHelper.decideHints(
-            page = lightPage,
-            isDarkened = false,
-            topBandLuminance = 0.98f,
-            overallLuminance = 0.98f,
-            isSystemDarkMode = true
-        )
-        assertFalse(darkModeHints.allowDarkTextHint)
-        assertTrue(darkModeHints.suggestDarkThemeHint)
+        for (systemDark in listOf(false, true)) {
+            val colorsPage0 = WallpaperColorHelper.computeWallpaperColors(
+                bitmap = brightBmp,
+                page = lightPage,
+                isDarkened = false,
+                isSystemDarkMode = systemDark
+            )
+            val colorsPage1 = WallpaperColorHelper.computeWallpaperColors(
+                bitmap = darkBmp,
+                page = darkPage,
+                isDarkened = true,
+                isSystemDarkMode = systemDark
+            )
+            assertEquals(colorsPage0.primaryColor, colorsPage1.primaryColor)
+            assertEquals(colorsPage0.secondaryColor, colorsPage1.secondaryColor)
+            assertEquals(colorsPage0.tertiaryColor, colorsPage1.tertiaryColor)
 
-        val colorsPage0 = WallpaperColorHelper.computeWallpaperColors(
-            bitmap = brightBmp,
-            page = lightPage,
-            isDarkened = false,
-            isSystemDarkMode = true
-        )
-        val colorsPage1 = WallpaperColorHelper.computeWallpaperColors(
-            bitmap = darkBmp,
-            page = darkPage,
-            isDarkened = true,
-            isSystemDarkMode = true
-        )
-        assertEquals(colorsPage0.primaryColor, colorsPage1.primaryColor)
-        assertEquals(colorsPage0.secondaryColor, colorsPage1.secondaryColor)
-        assertEquals(colorsPage0.tertiaryColor, colorsPage1.tertiaryColor)
-        assertTrue(colorsPage0.primaryColor.luminance() <= 0.35f)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            assertEquals(0, colorsPage0.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT)
-            assertNotEquals(0, colorsPage0.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_THEME)
-            assertEquals(colorsPage0.colorHints, colorsPage1.colorHints)
+            val keyPage0 = WallpaperColorHelper.colorStateKey(
+                isSystemDarkMode = systemDark,
+                pageIndex = 0,
+                isAlreadyDark = false,
+                isDarkened = false,
+                bitmapGeneration = 1L,
+                darkenedGeneration = 1L
+            )
+            val keyPage1 = WallpaperColorHelper.colorStateKey(
+                isSystemDarkMode = systemDark,
+                pageIndex = 1,
+                isAlreadyDark = true,
+                isDarkened = true,
+                bitmapGeneration = 9L,
+                darkenedGeneration = 5L
+            )
+            assertEquals(keyPage0, keyPage1)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (systemDark) {
+                    assertEquals(0, colorsPage0.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT)
+                    assertNotEquals(0, colorsPage0.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_THEME)
+                } else {
+                    assertNotEquals(0, colorsPage0.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT)
+                    assertEquals(0, colorsPage0.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_THEME)
+                }
+            }
         }
 
-        val darkModeKeyPage0 = WallpaperColorHelper.colorStateKey(
-            isSystemDarkMode = true,
-            pageIndex = 0,
-            isAlreadyDark = false,
-            isDarkened = false,
-            bitmapGeneration = 1L,
-            darkenedGeneration = 1L
+        val darkModeColors = WallpaperColorHelper.computeWallpaperColors(
+            bitmap = brightBmp, page = lightPage, isDarkened = false, isSystemDarkMode = true
         )
-        val darkModeKeyPage1 = WallpaperColorHelper.colorStateKey(
-            isSystemDarkMode = true,
-            pageIndex = 1,
-            isAlreadyDark = true,
-            isDarkened = true,
-            bitmapGeneration = 9L,
-            darkenedGeneration = 5L
+        val lightModeColors = WallpaperColorHelper.computeWallpaperColors(
+            bitmap = brightBmp, page = lightPage, isDarkened = false, isSystemDarkMode = false
         )
-        assertEquals(darkModeKeyPage0, darkModeKeyPage1)
-
-        val lightModeKeyPage0 = WallpaperColorHelper.colorStateKey(
-            isSystemDarkMode = false,
-            pageIndex = 0,
-            isAlreadyDark = false,
-            isDarkened = false,
-            bitmapGeneration = 1L,
-            darkenedGeneration = 1L
-        )
-        val lightModeKeyPage1 = WallpaperColorHelper.colorStateKey(
-            isSystemDarkMode = false,
-            pageIndex = 1,
-            isAlreadyDark = false,
-            isDarkened = false,
-            bitmapGeneration = 1L,
-            darkenedGeneration = 1L
-        )
-        assertNotEquals(darkModeKeyPage0, lightModeKeyPage0)
-        assertNotEquals(lightModeKeyPage0, lightModeKeyPage1)
+        assertTrue(darkModeColors.primaryColor.luminance() <= 0.35f)
+        assertTrue(lightModeColors.primaryColor.luminance() >= 0.75f)
 
         brightBmp.recycle()
         darkBmp.recycle()
