@@ -10,12 +10,12 @@ import com.example.data.model.PageItem
 import kotlin.math.abs
 
 /**
- * Pure policy & WallpaperColors builder that keeps status bar and launcher text color
- * consistent with PaperPages' per-page Already dark flag and unified darkening state.
+ * Keeps system-bar text color fixed by Android's system theme, never by wallpaper content.
  */
 object WallpaperColorHelper {
 
     private const val FIXED_DARK_PRIMARY_COLOR = 0xFF121622.toInt()
+    private const val FIXED_LIGHT_PRIMARY_COLOR = 0xFFF5F7FA.toInt()
 
     data class ColorStateKey(
         val isSystemDarkMode: Boolean,
@@ -38,25 +38,14 @@ object WallpaperColorHelper {
         isDarkened: Boolean,
         bitmapGeneration: Long,
         darkenedGeneration: Long
-    ): ColorStateKey = if (isSystemDarkMode) {
-        ColorStateKey(
-            isSystemDarkMode = true,
-            pageIndex = -1,
-            isAlreadyDark = true,
-            isDarkened = true,
-            bitmapGeneration = 0L,
-            darkenedGeneration = 0L
-        )
-    } else {
-        ColorStateKey(
-            isSystemDarkMode = false,
-            pageIndex = pageIndex,
-            isAlreadyDark = isAlreadyDark,
-            isDarkened = isDarkened,
-            bitmapGeneration = bitmapGeneration,
-            darkenedGeneration = darkenedGeneration
-        )
-    }
+    ): ColorStateKey = ColorStateKey(
+        isSystemDarkMode = isSystemDarkMode,
+        pageIndex = -1,
+        isAlreadyDark = false,
+        isDarkened = false,
+        bitmapGeneration = 0L,
+        darkenedGeneration = 0L
+    )
 
     fun nearestPageIndex(offset: Float, calibration: CalibrationConfig): Int {
         val count = calibration.pageCount.coerceAtLeast(1)
@@ -80,9 +69,9 @@ object WallpaperColorHelper {
     }
 
     /**
-     * Computes OS text/theme decoration hints for a settled page.
-     * In system dark mode, or on any page flagged [PageItem.isAlreadyDark] / actively darkened,
-     * this must NEVER emit [WallpaperColors.HINT_SUPPORTS_DARK_TEXT], ensuring status bar & launcher labels remain white.
+     * Status-bar text follows system theme only:
+     * dark mode = white text; light mode = dark text.
+     * Wallpaper brightness, page flags and dimming are deliberately ignored.
      */
     fun decideHints(
         page: PageItem?,
@@ -90,19 +79,10 @@ object WallpaperColorHelper {
         topBandLuminance: Float,
         overallLuminance: Float,
         isSystemDarkMode: Boolean = false
-    ): ColorHintDecision {
-        if (isSystemDarkMode || page?.isAlreadyDark == true || isDarkened) {
-            return ColorHintDecision(
-                allowDarkTextHint = false,
-                suggestDarkThemeHint = true
-            )
-        }
-        val isBrightTop = topBandLuminance >= 0.72f && overallLuminance >= 0.60f
-        return ColorHintDecision(
-            allowDarkTextHint = isBrightTop,
-            suggestDarkThemeHint = overallLuminance < 0.40f
-        )
-    }
+    ): ColorHintDecision = ColorHintDecision(
+        allowDarkTextHint = !isSystemDarkMode,
+        suggestDarkThemeHint = isSystemDarkMode
+    )
 
     /**
      * Samples the top status-bar band (top 14%) and overall bitmap luminance.
@@ -156,75 +136,20 @@ object WallpaperColorHelper {
         isDarkened: Boolean,
         isSystemDarkMode: Boolean = false
     ): WallpaperColors {
-        if (isSystemDarkMode) {
-            val fixedPrimary = Color.valueOf(FIXED_DARK_PRIMARY_COLOR)
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                WallpaperColors(
-                    fixedPrimary,
-                    null,
-                    null,
-                    WallpaperColors.HINT_SUPPORTS_DARK_THEME
-                )
-            } else {
-                WallpaperColors(fixedPrimary, null, null)
-            }
-        }
-
-        val (topLum, overallLum) = bitmap?.let(::sampleTopAndOverallLuminance) ?: (0.15f to 0.15f)
-        val hints = decideHints(
-            page = page,
-            isDarkened = isDarkened,
-            topBandLuminance = topLum,
-            overallLuminance = overallLum,
-            isSystemDarkMode = false
+        // A constant palette prevents Android from re-evaluating status-bar contrast
+        // as the launcher scrolls between pages with different wallpaper colors.
+        val primary = Color.valueOf(
+            if (isSystemDarkMode) FIXED_DARK_PRIMARY_COLOR else FIXED_LIGHT_PRIMARY_COLOR
         )
-
-        val baseColors = if (bitmap != null && !bitmap.isRecycled) {
-            WallpaperColors.fromBitmap(bitmap)
-        } else {
-            WallpaperColors(
-                Color.valueOf(FIXED_DARK_PRIMARY_COLOR),
-                null,
-                null
-            )
-        }
-
-        // Force dark primary color when dark decoration is required so Android 8.1-11 (no hints ctor)
-        // never infers a light background and flips status bar text to black.
-        val rawPrimary = baseColors.primaryColor
-        val primaryColor = if (!hints.allowDarkTextHint && rawPrimary.luminance() > 0.35f) {
-            Color.valueOf(FIXED_DARK_PRIMARY_COLOR)
-        } else if (hints.allowDarkTextHint && rawPrimary.luminance() < 0.75f) {
-            Color.valueOf(Color.rgb(245, 247, 250))
-        } else {
-            rawPrimary
-        }
-        val secondaryColor = baseColors.secondaryColor?.let { c ->
-            if (!hints.allowDarkTextHint && c.luminance() > 0.45f) {
-                Color.valueOf(Color.rgb(30, 36, 52))
-            } else {
-                c
-            }
-        }
-        val tertiaryColor = baseColors.tertiaryColor?.let { c ->
-            if (!hints.allowDarkTextHint && c.luminance() > 0.45f) {
-                Color.valueOf(Color.rgb(42, 48, 66))
-            } else {
-                c
-            }
-        }
-
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            var colorHints = 0
-            if (hints.allowDarkTextHint) {
-                colorHints = colorHints or WallpaperColors.HINT_SUPPORTS_DARK_TEXT
+            val hints = if (isSystemDarkMode) {
+                WallpaperColors.HINT_SUPPORTS_DARK_THEME
+            } else {
+                WallpaperColors.HINT_SUPPORTS_DARK_TEXT
             }
-            if (hints.suggestDarkThemeHint) {
-                colorHints = colorHints or WallpaperColors.HINT_SUPPORTS_DARK_THEME
-            }
-            WallpaperColors(primaryColor, secondaryColor, tertiaryColor, colorHints)
+            WallpaperColors(primary, null, null, hints)
         } else {
-            WallpaperColors(primaryColor, secondaryColor, tertiaryColor)
+            WallpaperColors(primary, null, null)
         }
     }
 
