@@ -75,7 +75,7 @@ jobs:
             fi
             # Retry only failures from Robolectric's runtime artifact download. Never
             # retry assertion failures or unrelated compilation/test failures.
-            if ! grep -Eq 'MavenArtifactFetcher|HTTP 429|status code 429|Too Many Requests' "$log_file" \\
+            if ! grep -Eq 'MavenArtifactFetcher|HTTP 429|status code 429|Too Many Requests' "$log_file" \
               || ! grep -Eq 'IOException|HTTP 429|status code 429|Too Many Requests' "$log_file"; then
               rm -f "$log_file"
               exit "$test_status"
