@@ -219,7 +219,7 @@ jobs:
             exit 1
           fi
 
-          ASSET_EXISTS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | index("Paged-Wallpaper-${VERSION_NAME}.apk") != null')"
+          ASSET_EXISTS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | index($asset_name) != null' --arg asset_name "$ASSET_NAME")"
           if [[ "$ASSET_EXISTS" != "true" ]]; then
             echo "::error::Rolling Release is missing the versioned APK asset: Paged-Wallpaper-${VERSION_NAME}.apk"
             exit 1
