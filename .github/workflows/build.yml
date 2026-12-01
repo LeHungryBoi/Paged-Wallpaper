@@ -198,7 +198,8 @@ jobs:
           # empty public Release from appearing if the upload fails.
           CREATE_ARGS+=(--draft)
           gh release create "$TAG" "${CREATE_ARGS[@]}"
-          gh release upload "$TAG" "$APK#app-release.apk" --repo "$GITHUB_REPOSITORY"
+          ASSET_NAME="Paged-Wallpaper-${VERSION_NAME}.apk"
+          gh release upload "$TAG" "$APK#$ASSET_NAME" --repo "$GITHUB_REPOSITORY"
 
           if [[ "$PRERELEASE" == "true" ]]; then
             gh release edit "$TAG" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
@@ -218,9 +219,9 @@ jobs:
             exit 1
           fi
 
-          ASSET_EXISTS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | index("app-release.apk") != null')"
+          ASSET_EXISTS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | index("Paged-Wallpaper-${VERSION_NAME}.apk") != null')"
           if [[ "$ASSET_EXISTS" != "true" ]]; then
-            echo "::error::Rolling Release is missing app-release.apk"
+            echo "::error::Rolling Release is missing the versioned APK asset: Paged-Wallpaper-${VERSION_NAME}.apk"
             exit 1
           fi
 
