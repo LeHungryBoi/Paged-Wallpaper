@@ -778,9 +778,10 @@ object ImageProcessingUtils {
     }
 
     private fun textureTileSize(width: Int, height: Int, scale: Float): Int =
-        (min(width, height) / 4f * scale.coerceIn(0.5f, 3f))
+        // Four times denser than before: the 4x4 pattern cells now read as fine surface detail.
+        (min(width, height) / 16f * scale.coerceIn(0.5f, 3f))
             .roundToInt()
-            .coerceIn(24, 512)
+            .coerceIn(24, 256)
 
     private fun createTexturePatternShader(
         pattern: BlurTexturePattern,
