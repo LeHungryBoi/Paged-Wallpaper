@@ -48,8 +48,21 @@ jobs:
             exit 1
           fi
 
+      # Robolectric fetches Android framework jars at test runtime into Maven's local repo.
+      # Cache that repo separately from Gradle's dependency cache so SDK 36 is reused across runs.
+      - name: Cache Robolectric runtime artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       - name: Run unit tests
         shell: bash
+        env:
+          # Avoid repo1.maven.org's intermittent edge failures; both URLs serve Maven Central.
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: |
           set +e
           for attempt in 1 2 3; do
@@ -60,17 +73,20 @@ jobs:
               rm -f "$log_file"
               exit 0
             fi
-            if ! grep -Eq 'HTTP 429|status code 429|Too Many Requests' "$log_file"; then
+            # Retry only failures from Robolectric's runtime artifact download. Never
+            # retry assertion failures or unrelated compilation/test failures.
+            if ! grep -Eq 'MavenArtifactFetcher|HTTP 429|status code 429|Too Many Requests' "$log_file" \\
+              || ! grep -Eq 'IOException|HTTP 429|status code 429|Too Many Requests' "$log_file"; then
               rm -f "$log_file"
               exit "$test_status"
             fi
             rm -f "$log_file"
             if [ "$attempt" -lt 3 ]; then
-              echo "Maven Central returned HTTP 429; retrying dependency resolution (attempt $((attempt + 1))/3)."
-              sleep $((attempt * 20))
+              echo "Robolectric's Android SDK artifact download failed; retrying (attempt $((attempt + 1))/3)."
+              sleep $((attempt * 15))
             fi
           done
-          echo "::error::Unit tests could not resolve dependencies after repeated Maven Central HTTP 429 responses."
+          echo "::error::Robolectric could not download its pinned Android SDK 36 runtime after 3 attempts. Check Maven Central availability."
           exit "${test_status:-1}"
 
       # PRs compile a debug APK for validation. Branch pushes build the
