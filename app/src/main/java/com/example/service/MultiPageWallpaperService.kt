@@ -535,61 +535,24 @@ class MultiPageWallpaperService : WallpaperService() {
         @RequiresApi(Build.VERSION_CODES.O_MR1)
         override fun onComputeColors(): WallpaperColors? {
             if (engineDestroyed) return null
-            val isSystemDarkMode = isSystemDarkModeActive()
-            if (isSystemDarkMode) {
-                return WallpaperColorHelper.computeWallpaperColors(
-                    bitmap = null,
-                    page = null,
-                    isDarkened = true,
-                    isSystemDarkMode = true
-                )
-            }
-            val state = repository.appState.value
-            val pageIndex = WallpaperColorHelper.nearestPageIndex(renderedXOffset, state.calibration)
-            val page = state.pages.find { it.pageIndex == pageIndex }
-            val isDarkened = darkenTransitionController.targetMix >= 0.5f &&
-                repository.shouldDarkenPage(page, state.darken)
-            val reqW = surfaceWidth.coerceAtLeast(1)
-            val reqH = surfaceHeight.coerceAtLeast(1)
-            val bmp = repository.getCroppedBitmap(pageIndex, reqW, reqH, darkened = isDarkened)
             return WallpaperColorHelper.computeWallpaperColors(
-                bitmap = bmp,
-                page = page,
-                isDarkened = isDarkened,
-                isSystemDarkMode = false
+                bitmap = null,
+                page = null,
+                isDarkened = false,
+                isSystemDarkMode = isSystemDarkModeActive()
             )
         }
 
         private fun maybeNotifyWallpaperColorsChanged() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || engineDestroyed) return
-            val isSystemDarkMode = isSystemDarkModeActive()
-            val state = repository.appState.value
-            val key = if (isSystemDarkMode) {
-                WallpaperColorHelper.colorStateKey(
-                    isSystemDarkMode = true,
-                    pageIndex = -1,
-                    isAlreadyDark = true,
-                    isDarkened = true,
-                    bitmapGeneration = 0L,
-                    darkenedGeneration = 0L
-                )
-            } else {
-                val isSettled = !isOffsetAnimationNeeded() &&
-                    isAtStaticPageOffset(renderedXOffset, state.calibration)
-                if (!isSettled) return
-                val pageIndex = WallpaperColorHelper.nearestPageIndex(renderedXOffset, state.calibration)
-                val page = state.pages.find { it.pageIndex == pageIndex }
-                val isDarkened = darkenTransitionController.targetMix >= 0.5f &&
-                    repository.shouldDarkenPage(page, state.darken)
-                WallpaperColorHelper.colorStateKey(
-                    isSystemDarkMode = false,
-                    pageIndex = pageIndex,
-                    isAlreadyDark = page?.isAlreadyDark == true,
-                    isDarkened = isDarkened,
-                    bitmapGeneration = repository.bitmapGeneration,
-                    darkenedGeneration = repository.darkenedBitmapGeneration
-                )
-            }
+            val key = WallpaperColorHelper.colorStateKey(
+                isSystemDarkMode = isSystemDarkModeActive(),
+                pageIndex = -1,
+                isAlreadyDark = false,
+                isDarkened = false,
+                bitmapGeneration = 0L,
+                darkenedGeneration = 0L
+            )
             if (key != lastNotifiedColorKey) {
                 lastNotifiedColorKey = key
                 try {
