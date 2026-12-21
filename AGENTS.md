@@ -7,6 +7,10 @@ Instructions and engineering guidelines for coding agents working in this reposi
 - avoid padding, long winded paragraph, jargon, defensive hedging.
 - skip intros, restating your request, and line-by-line code recaps—only state what changed, why, and any open issues.
 
+## Work Item Isolation
+
+- Keep work items separate, so they can be easily reviewed, reworked, or reverted.
+
 ## Code Style & Modularity
 
 - **Prefer modular code**: Organize code into cohesive, single-responsibility modules with clear boundaries and minimal coupling.
