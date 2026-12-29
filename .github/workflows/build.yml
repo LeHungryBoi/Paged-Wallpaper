@@ -58,6 +58,16 @@ jobs:
           restore-keys: |
             robolectric-${{ runner.os }}-
 
+      # Keep the CMake/NDK object files for the Vulkan native library between
+      # runs so unchanged C++ sources do not recompile for all three ABIs.
+      - name: Cache native CMake build
+        uses: actions/cache@v4
+        with:
+          path: app/.cxx
+          key: native-cxx-${{ runner.os }}-${{ hashFiles('app/src/main/cpp/**', 'app/build.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            native-cxx-${{ runner.os }}-
+
       - name: Run unit tests
         shell: bash
         env:
