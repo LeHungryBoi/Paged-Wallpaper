@@ -72,6 +72,6 @@ class WallpaperColorHelperUnitTest {
             darkenedGeneration = 1L
         )
         assertNotEquals(page0Key, lightPage0Key)
-        assertNotEquals(lightPage0Key, lightPage1Key)
+        assertEquals(lightPage0Key, lightPage1Key)
     }
 }

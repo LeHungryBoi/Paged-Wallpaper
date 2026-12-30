@@ -231,42 +231,34 @@ class ExampleUnitTest {
             return output
         }
 
-        val plain = Bitmap.createBitmap(128, 256, Bitmap.Config.ARGB_8888)
-        ImageProcessingUtils.drawStyledBlurredBackdrop(
-            canvas = Canvas(plain),
-            srcBmp = source,
-            srcRect = null,
-            targetWidth = 128,
-            targetHeight = 256,
-            blurAmount = 0.85f,
-            blurStyle = BlurStyle.SMOOTH_GAUSSIAN,
-            blurTintMode = BlurTintMode.NONE,
-            blurTintColor = PageItem.DEFAULT_BLUR_TINT_COLOR,
-            blurTintIntensity = 0f,
-            blurRainbowStyle = BlurRainbowStyle.DIAGONAL_PRISM
-        )
         val sharpMask = render(maskBlur = 0f)
         val softMask = render(maskBlur = 1f)
-        val blurredContrast = kotlin.math.abs(
-            Color.red(plain.getPixel(4, 4)) - Color.red(plain.getPixel(12, 4))
-        )
-        val sharpContrast = kotlin.math.abs(
-            Color.red(sharpMask.getPixel(4, 4)) - Color.red(sharpMask.getPixel(12, 4))
-        )
-        val softContrast = kotlin.math.abs(
-            Color.red(softMask.getPixel(4, 4)) - Color.red(softMask.getPixel(12, 4))
-        )
+        var sharpCloserToSource = 0
+        var softCloserToSource = 0
+        for (y in 0 until sharpMask.height) {
+            for (x in 0 until sharpMask.width) {
+                val sharp = Color.red(sharpMask.getPixel(x, y))
+                val soft = Color.red(softMask.getPixel(x, y))
+                if (kotlin.math.abs(sharp - soft) > 40) {
+                    val original = if ((x / 8) % 2 == 0) 255 else 0
+                    if (kotlin.math.abs(sharp - original) < kotlin.math.abs(soft - original)) {
+                        sharpCloserToSource++
+                    } else {
+                        softCloserToSource++
+                    }
+                }
+            }
+        }
 
         assertTrue(
             "A 0% pattern-area blur must restore original black/white detail inside the mask",
-            sharpContrast > blurredContrast + 20
+            sharpCloserToSource > 200
         )
         assertTrue(
             "Increasing pattern-area blur must reduce detail in that independent layer",
-            softContrast < sharpContrast - 10
+            softCloserToSource < sharpCloserToSource / 4
         )
 
-        plain.recycle()
         sharpMask.recycle()
         softMask.recycle()
         source.recycle()
@@ -280,8 +272,8 @@ class ExampleUnitTest {
         fun render(scale: Float): Bitmap =
             ImageProcessingUtils.renderBackdropPreviewBitmap(
                 srcBmp = source,
-                targetWidth = 128,
-                targetHeight = 256,
+                targetWidth = 270,
+                targetHeight = 585,
                 blurAmount = 0.25f,
                 blurStyle = BlurStyle.SMOOTH_GAUSSIAN,
                 blurTintMode = BlurTintMode.NONE,
@@ -299,8 +291,8 @@ class ExampleUnitTest {
         val smallPattern = render(0.5f)
         val largePattern = render(3f)
         var changedPixels = 0
-        for (y in 0 until 256 step 2) {
-            for (x in 0 until 128 step 2) {
+        for (y in 0 until 585 step 2) {
+            for (x in 0 until 270 step 2) {
                 if (smallPattern.getPixel(x, y) != largePattern.getPixel(x, y)) {
                     changedPixels++
                 }
