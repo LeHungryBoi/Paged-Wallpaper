@@ -209,7 +209,9 @@ jobs:
           CREATE_ARGS+=(--draft)
           gh release create "$TAG" "${CREATE_ARGS[@]}"
           ASSET_NAME="Paged-Wallpaper-${VERSION_NAME}.apk"
-          gh release upload "$TAG" "$APK#$ASSET_NAME" --repo "$GITHUB_REPOSITORY"
+          STAGED_APK="$RUNNER_TEMP/$ASSET_NAME"
+          cp "$APK" "$STAGED_APK"
+          gh release upload "$TAG" "$STAGED_APK" --repo "$GITHUB_REPOSITORY"
 
           if [[ "$PRERELEASE" == "true" ]]; then
             gh release edit "$TAG" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
